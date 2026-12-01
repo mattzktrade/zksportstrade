@@ -5,10 +5,16 @@ import { useRouter } from "next/navigation"
 import { CircleDollarSign, Download, RefreshCcw, Send, TriangleAlert } from "lucide-react"
 import { toast } from "sonner"
 import { dealCanCreateOrderFromBookingForm } from "@/lib/booking-forms/advance-deal"
-import { dealConfirmedOffPlatform, type DealListRow } from "@/lib/crm/deal-types"
+import {
+  dealCanCreateInternalXeroInvoice,
+  dealConfirmedOffPlatform,
+  dealHidesInternalInvoiceResend,
+  type DealListRow,
+} from "@/lib/crm/deal-types"
 import { dealInvoiceCrmNote, parseDealInvoiceCurrency } from "@/lib/crm/deal-invoice-currency"
 import {
   cancelNativeDealOrder,
+  createInternalPaidDealInvoice,
   reconcileNativeDealInvoice,
   resendNativeDealInvoice,
   retryNativeDealInvoice,
@@ -72,7 +78,20 @@ export function DealFinancePanel({
     orderId: deal.order_id,
     bookingFormStatus,
   })
+  const canCreateInternalInvoice = dealCanCreateInternalXeroInvoice(deal)
+  const hideResend = dealHidesInternalInvoiceResend(deal)
   const activeInvoice = deal.invoice_status && deal.invoice_status !== "cancelled"
+
+  function createInternalInvoice() {
+    if (
+      !window.confirm(
+        "Create a Xero invoice for accounts? It will not be emailed to the client.",
+      )
+    ) {
+      return
+    }
+    run(() => createInternalPaidDealInvoice(deal.id))
+  }
   const invoiceCurrency = parseDealInvoiceCurrency(deal.invoice_currency || deal.currency)
   const invoiceNote = dealInvoiceCrmNote(deal)
 
@@ -90,10 +109,24 @@ export function DealFinancePanel({
         <div className="mt-3">
           <p className="text-[8px] text-slate-500">
             {dealConfirmedOffPlatform(deal)
-              ? "No portal order or Xero invoice is needed. This sale was billed on the previous platform."
+              ? "This sale was billed off-platform. You can create a Xero invoice for accounts without emailing the client."
               : "The order is created only after both booking-form signatures."}
           </p>
-          {canCreateOrder && canManageFinance ? (
+          {canCreateInternalInvoice && canManageFinance ? (
+            <>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={createInternalInvoice}
+                className="mt-2 h-9 w-full rounded-md bg-blue-600 text-[9px] font-semibold text-white disabled:opacity-50"
+              >
+                Create Xero invoice
+              </button>
+              <p className="mt-1.5 text-[8px] leading-4 text-slate-500">
+                Creates the invoice in Xero for accounts only. It is not sent to the client.
+              </p>
+            </>
+          ) : canCreateOrder && canManageFinance ? (
             <button
               type="button"
               disabled={pending}
@@ -162,16 +195,29 @@ export function DealFinancePanel({
           {canManageFinance ? (
             <div className="grid grid-cols-2 gap-2">
               {!deal.xero_invoice_id || deal.xero_sync_status === "failed" ? (
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={() => run(() => retryNativeDealInvoice(deal.id))}
-                  className="h-9 rounded-md border text-[9px] font-semibold disabled:opacity-50"
-                >
-                  <span className="inline-flex items-center gap-1">
-                    <RefreshCcw className="h-3.5 w-3.5" /> Retry Xero
-                  </span>
-                </button>
+                canCreateInternalInvoice ? (
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={createInternalInvoice}
+                    className="h-9 rounded-md border text-[9px] font-semibold disabled:opacity-50"
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      <RefreshCcw className="h-3.5 w-3.5" /> Create Xero invoice
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => run(() => retryNativeDealInvoice(deal.id))}
+                    className="h-9 rounded-md border text-[9px] font-semibold disabled:opacity-50"
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      <RefreshCcw className="h-3.5 w-3.5" /> Retry Xero
+                    </span>
+                  </button>
+                )
               ) : null}
               {deal.xero_invoice_id ? (
                 <>
@@ -185,16 +231,18 @@ export function DealFinancePanel({
                   >
                     <Download className="h-3.5 w-3.5" /> PDF
                   </a>
-                  <button
-                    type="button"
-                    disabled={pending || !activeInvoice}
-                    onClick={() => run(() => resendNativeDealInvoice(deal.order_id!))}
-                    className="h-9 rounded-md border text-[9px] font-semibold disabled:opacity-50"
-                  >
-                    <span className="inline-flex items-center gap-1">
-                      <Send className="h-3.5 w-3.5" /> Resend
-                    </span>
-                  </button>
+                  {!hideResend ? (
+                    <button
+                      type="button"
+                      disabled={pending || !activeInvoice}
+                      onClick={() => run(() => resendNativeDealInvoice(deal.order_id!))}
+                      className="h-9 rounded-md border text-[9px] font-semibold disabled:opacity-50"
+                    >
+                      <span className="inline-flex items-center gap-1">
+                        <Send className="h-3.5 w-3.5" /> Resend
+                      </span>
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     disabled={pending}

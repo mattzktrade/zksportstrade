@@ -5,6 +5,7 @@ import { getPortalProfile } from "@/lib/supabase/profile"
 import { createClient } from "@/lib/supabase/server"
 import { hasCmsPermission } from "@/lib/auth/permissions"
 import { ensureNativeDealOrderAndInvoice } from "@/lib/crm/deal-order-automation"
+import { ensureInternalPaidDealInvoice } from "@/lib/crm/internal-paid-invoice"
 import {
   prepareXeroInvoiceReplacement,
   reconcileXeroInvoiceForOrder,
@@ -52,6 +53,29 @@ function cancelOrderErrorMessage(detail: string): string {
     return "This order still has a Xero invoice attached. Apply the latest database update so cancellation can leave that invoice for finance."
   }
   return detail
+}
+
+export async function createInternalPaidDealInvoice(dealId: string): Promise<Result> {
+  const gate = await financeGate()
+  if (!gate) return { ok: false, message: "Finance permission is required." }
+  try {
+    const result = await ensureInternalPaidDealInvoice(dealId)
+    revalidatePath("/admin/deals")
+    revalidatePath("/admin")
+    revalidatePath("/admin/finance")
+    if (result.alreadyCreated) {
+      return { ok: true, message: "Xero invoice already exists for this deal." }
+    }
+    if (result.warning) {
+      return {
+        ok: true,
+        message: `Invoice queued for accounts. ${result.warning}`,
+      }
+    }
+    return { ok: true, message: "Xero invoice created for accounts. It was not emailed to the client." }
+  } catch (error) {
+    return { ok: false, message: message(error) }
+  }
 }
 
 export async function retryNativeDealInvoice(dealId: string): Promise<Result> {

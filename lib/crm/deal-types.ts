@@ -128,6 +128,23 @@ export function dealConfirmedOffPlatform(deal: {
   return !deal.order_id && dealStageIsConfirmed(deal.stage)
 }
 
+/** Already-paid deals with no Xero invoice — staff can create an internal accounts invoice. */
+export function dealCanCreateInternalXeroInvoice(deal: {
+  stage: string
+  xero_invoice_id?: string | null
+}): boolean {
+  return dealStageIsConfirmed(deal.stage) && !deal.xero_invoice_id
+}
+
+/** Hide Resend when this paid deal's invoice was created for accounts and never emailed. */
+export function dealHidesInternalInvoiceResend(deal: {
+  stage: string
+  xero_invoice_id?: string | null
+  invoice_emailed_at?: string | null
+}): boolean {
+  return dealStageIsConfirmed(deal.stage) && Boolean(deal.xero_invoice_id) && !deal.invoice_emailed_at
+}
+
 export const DEAL_SOURCES = ["whatsapp", "email", "website", "portal", "referral", "marketing", "other"] as const
 export type DealSource = (typeof DEAL_SOURCES)[number]
 

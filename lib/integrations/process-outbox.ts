@@ -621,6 +621,10 @@ async function handleOutboxEvent(row: OutboxRow): Promise<void> {
       await createXeroInvoiceForOrder(orderId, {
         ...(replaceKey ? { replaceKey } : {}),
         ...(invoiceId ? { invoiceId } : {}),
+        ...(row.payload.skip_email === true ? { skipEmail: true } : {}),
+        ...(row.payload.preserve_deal_stage === true ? { preserveDealStage: true } : {}),
+        ...(row.payload.allow_prepaid === true ? { allowPrepaid: true } : {}),
+        ...(row.payload.mark_crm_paid === true ? { markCrmPaid: true } : {}),
       })
       return
     }

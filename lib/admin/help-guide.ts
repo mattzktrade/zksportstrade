@@ -968,7 +968,7 @@ export const HELP_TOPICS: HelpTopic[] = [
           },
           {
             q: "This sale was billed on the old system.",
-            a: "Imported won deals may have no portal order and no Xero invoice here. That is expected. Do not try to invoice them again.",
+            a: "Imported won deals may have no portal order. Finance or an admin can create a Xero invoice from the deal for accounts. That invoice is not emailed to the client.",
           },
         ],
       },

@@ -316,6 +316,42 @@ export function bookingFormSnapshotInvoiceLines(snapshot: unknown): Array<{
   })
 }
 
+export type DealXeroSourceLine = {
+  package_id: string
+  description: string
+  quantity: number
+  unit_price: number
+  line_total: number
+  currency: string
+  sort_order: number
+}
+
+/** Invoice-currency unit prices from deal lines when there is no booking-form snapshot. */
+export function dealLinesToXeroSourceLines(
+  lines: Array<{
+    packageId: string
+    description?: string | null
+    quantity: number
+    invoiceUnitPrice: number
+  }>,
+  invoiceCurrency: string,
+): DealXeroSourceLine[] {
+  const currency = parseDealInvoiceCurrency(invoiceCurrency)
+  return lines.map((line, index) => {
+    const quantity = Number(line.quantity ?? 0)
+    const unitPrice = Number(line.invoiceUnitPrice ?? 0)
+    return {
+      package_id: String(line.packageId ?? ""),
+      description: String(line.description || "Package"),
+      quantity,
+      unit_price: unitPrice,
+      line_total: roundDealMoney(quantity * unitPrice),
+      currency,
+      sort_order: index,
+    }
+  })
+}
+
 const INVOICE_CURRENCY_LOCK_FORM_STATUSES = [
   "sent",
   "viewed",

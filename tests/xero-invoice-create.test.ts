@@ -131,7 +131,8 @@ test("automatic invoice create drains immediately and Retry Xero requeues stuck 
   assert.doesNotMatch(invoices, /XERO_ABU_DHABI_TAX_TYPE\?\.trim\(\) \|\| "TAX001"/)
 
   const enqueue = readFileSync("lib/integrations/enqueue-server.ts", "utf8")
-  assert.match(enqueue, /options\?: \{ retry\?: boolean \}/)
+  assert.match(enqueue, /retry\?: boolean/)
+  assert.match(enqueue, /skipEmail\?: boolean/)
   assert.match(enqueue, /requeueExisting/)
   assert.match(enqueue, /existing.status !== "pending"/)
 

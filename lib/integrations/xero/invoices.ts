@@ -4,7 +4,12 @@ import { enqueueOpportunityOutcomeServer } from "@/lib/integrations/enqueue-serv
 import { attachInvoicePdfToOpportunity } from "@/lib/integrations/salesforce/invoice-file"
 import { xeroFetchInvoicePdf, xeroRequest, xeroCallsUsedThisProcess, XERO_PROCESS_CALL_BUDGET } from "@/lib/integrations/xero/client"
 import { isXeroRateLimitCooldownActive } from "@/lib/integrations/xero/settings-store"
-import { bookingFormSnapshotInvoiceLines } from "@/lib/crm/deal-invoice-currency"
+import {
+  bookingFormSnapshotInvoiceLines,
+  dealLinesToXeroSourceLines,
+  invoiceFromUsdAmount,
+  parseDealInvoiceCurrency,
+} from "@/lib/crm/deal-invoice-currency"
 import {
   getXeroAbuDhabiTaxType,
   getXeroInvoiceItemCode,
@@ -60,6 +65,30 @@ function addDays(isoDate: string, days: number): string {
   const d = new Date(isoDate)
   d.setUTCDate(d.getUTCDate() + days)
   return d.toISOString().slice(0, 10)
+}
+
+export type CreateXeroInvoiceOptions = {
+  replaceKey?: string
+  invoiceId?: string
+  skipEmail?: boolean
+  preserveDealStage?: boolean
+  allowPrepaid?: boolean
+  markCrmPaid?: boolean
+}
+
+function pickInvoiceForXeroCreate(
+  invoices: OrderInvoiceRow[],
+  options?: CreateXeroInvoiceOptions,
+): OrderInvoiceRow | undefined {
+  if (options?.invoiceId) return invoices.find((row) => row.id === options.invoiceId)
+  const issuable = invoices.find((row) => isInvoiceIssuable(row))
+  if (issuable) return issuable
+  const withXero = invoices.find((row) => row.xero_invoice_id)
+  if (withXero) return withXero
+  if (options?.allowPrepaid || options?.skipEmail) {
+    return invoices.find((row) => !row.xero_invoice_id && row.status !== "cancelled")
+  }
+  return undefined
 }
 
 function formatXeroRaceLabel(input: {
@@ -229,13 +258,61 @@ async function syncInvoicePdfToSalesforce(orderId: string): Promise<void> {
   }
 }
 
+async function loadDealInvoicePricedLines(
+  admin: NonNullable<ReturnType<typeof createAdminClient>>,
+  dealId: string,
+  invoiceCurrency: string,
+): Promise<{ lines: ReturnType<typeof dealLinesToXeroSourceLines>; fxRate: number | null } | null> {
+  const [{ data: deal }, { data: rows, error }] = await Promise.all([
+    admin
+      .from("deals")
+      .select("invoice_currency, invoice_fx_rate")
+      .eq("id", dealId)
+      .maybeSingle(),
+    admin
+      .from("deal_line_items")
+      .select("package_id, quantity, unit_sale_price, invoice_unit_sale_price, sort_order, packages(name)")
+      .eq("deal_id", dealId)
+      .order("sort_order")
+      .order("id"),
+  ])
+  if (error) throw new Error(error.message)
+  if (!rows?.length) return null
+  const currency = parseDealInvoiceCurrency(deal?.invoice_currency || invoiceCurrency)
+  const fxRate = Number(deal?.invoice_fx_rate ?? 0) > 0 ? Number(deal?.invoice_fx_rate) : null
+  return {
+    fxRate,
+    lines: dealLinesToXeroSourceLines(
+      rows.map((row) => {
+        const pkg = Array.isArray(row.packages) ? row.packages[0] : row.packages
+        const packageName =
+          pkg && typeof pkg === "object" && "name" in pkg
+            ? String((pkg as { name?: string | null }).name || "Package")
+            : "Package"
+        const stored = row.invoice_unit_sale_price
+        const invoiceUnitPrice =
+          stored != null && Number.isFinite(Number(stored))
+            ? Number(stored)
+            : invoiceFromUsdAmount(Number(row.unit_sale_price ?? 0), currency, fxRate)
+        return {
+          packageId: String(row.package_id),
+          description: packageName,
+          quantity: Number(row.quantity ?? 0),
+          invoiceUnitPrice,
+        }
+      }),
+      currency,
+    ),
+  }
+}
+
 /**
  * Creates an ACCREC invoice in Xero for a portal order and marks portal invoice awaiting_payment.
  * Pass replaceKey after voiding the previous Xero invoice so Xero does not replay the original create.
  */
 export async function createXeroInvoiceForOrder(
   orderId: string,
-  options?: { replaceKey?: string; invoiceId?: string },
+  options?: CreateXeroInvoiceOptions,
 ): Promise<{
   xeroInvoiceId: string
   xeroInvoiceNumber: string | null
@@ -247,7 +324,7 @@ export async function createXeroInvoiceForOrder(
   if (orderErr) throw new Error(orderErr.message)
   if (!order) throw new Error(`Order ${orderId} not found.`)
 
-  if (order.channel === "wix" || order.channel === "website") {
+  if (!options?.allowPrepaid && (order.channel === "wix" || order.channel === "website")) {
     throw new Error("Prepaid checkout orders skip Xero invoice creation.")
   }
 
@@ -273,14 +350,12 @@ export async function createXeroInvoiceForOrder(
     invoices = await loadOrderInvoices(admin, orderId)
   }
 
-  const requested = options?.invoiceId
-    ? invoices.find((row) => row.id === options.invoiceId)
-    : invoices.find((row) => isInvoiceIssuable(row)) ?? invoices.find((row) => row.xero_invoice_id)
+  const requested = pickInvoiceForXeroCreate(invoices, options)
   if (!requested) throw new Error("Invoice row not found for order.")
   const inv = requested as OrderInvoiceRow & Record<string, unknown>
 
   if (inv.xero_invoice_id && !options?.replaceKey) {
-    if (order.deal_id) {
+    if (order.deal_id && !options?.preserveDealStage) {
       const paid = allOrderInvoicesPaid(invoices)
       const aggregate = aggregateInvoiceStatus(invoices)
       await admin
@@ -299,6 +374,16 @@ export async function createXeroInvoiceForOrder(
           updated_at: new Date().toISOString(),
         })
         .eq("id", order.deal_id)
+    }
+    if (options?.markCrmPaid && inv.status !== "paid" && inv.status !== "delivered" && inv.status !== "cancelled") {
+      await admin
+        .from("invoices")
+        .update({
+          status: "paid",
+          paid_at: new Date().toISOString(),
+          cancellation_eligible_at: null,
+        })
+        .eq("id", inv.id)
     }
     await syncInvoicePdfToSalesforce(orderId)
     return { xeroInvoiceId: inv.xero_invoice_id, xeroInvoiceNumber: inv.xero_invoice_number ?? null }
@@ -425,30 +510,36 @@ export async function createXeroInvoiceForOrder(
     snapshotFxRate = reporting?.fxRate ?? null
   }
   const snapshotLines = bookingFormSnapshotInvoiceLines(snapshotData)
+  const currenciesDiffer =
+    invoiceCurrency.toUpperCase() !== String(order.currency || "USD").toUpperCase()
+  const dealInvoiceLines =
+    !snapshotLines?.length && currenciesDiffer && order.deal_id
+      ? await loadDealInvoicePricedLines(admin, String(order.deal_id), invoiceCurrency)
+      : null
+  if (dealInvoiceLines?.fxRate && !snapshotFxRate) snapshotFxRate = dealInvoiceLines.fxRate
   const currencyCode = await resolveXeroInvoiceCurrency(invoiceCurrency)
   const currencyRate = await resolveXeroInvoiceCurrencyRate(invoiceCurrency, snapshotFxRate)
   const itemCode = await getXeroInvoiceItemCode()
   const autoAuthorise = xeroInvoiceAutoAuthorise()
-  const useSnapshotLines = Boolean(
-    snapshotLines &&
-      snapshotLines.length > 0 &&
-      invoiceCurrency.toUpperCase() !== String(order.currency || "USD").toUpperCase(),
-  )
+  const useSnapshotLines = Boolean(snapshotLines && snapshotLines.length > 0 && currenciesDiffer)
+  const useDealInvoiceLines = Boolean(dealInvoiceLines?.lines.length && currenciesDiffer)
   const sourceLines = useSnapshotLines && snapshotLines
     ? snapshotLines
-    : nativeOrderLines?.length
-    ? nativeOrderLines
-    : [
-        {
-          package_id: order.package_id,
-          description: "",
-          quantity: order.guests,
-          unit_price: order.unit_price,
-          line_total: order.total_amount,
-          currency: order.currency,
-          sort_order: 0,
-        },
-      ]
+    : useDealInvoiceLines && dealInvoiceLines
+      ? dealInvoiceLines.lines
+      : nativeOrderLines?.length
+        ? nativeOrderLines
+        : [
+            {
+              package_id: order.package_id,
+              description: "",
+              quantity: order.guests,
+              unit_price: order.unit_price,
+              line_total: order.total_amount,
+              currency: order.currency,
+              sort_order: 0,
+            },
+          ]
   const billedLines = splitInvoice
     ? scaleLineAmountsToTotal(
         sourceLines.map((line) => ({
@@ -532,7 +623,7 @@ export async function createXeroInvoiceForOrder(
               ...(currencyRate ? { CurrencyRate: currencyRate } : {}),
               LineAmountTypes: lineAmountTypes,
               Status: autoAuthorise ? "AUTHORISED" : "DRAFT",
-              ...(autoAuthorise ? { SentToContact: true } : {}),
+              ...(autoAuthorise && !options?.skipEmail ? { SentToContact: true } : {}),
               LineItems: invoiceLines.map((line) => {
                 const lineItemCode = xeroInvoiceItemCodeForLine({
                   itemCode,
@@ -559,6 +650,11 @@ export async function createXeroInvoiceForOrder(
   const issuedAt = new Date().toISOString()
   const xeroStatus = (xeroInv.Status ?? "").toUpperCase()
   const awaitingPayment = xeroStatus !== "DRAFT"
+  const crmStatus = options?.markCrmPaid
+    ? "paid"
+    : awaitingPayment
+      ? "awaiting_payment"
+      : "awaiting_invoice"
   const { error: upErr } = await admin
     .from("invoices")
     .update({
@@ -567,10 +663,11 @@ export async function createXeroInvoiceForOrder(
       xero_sync_status: "synced",
       xero_synced_at: issuedAt,
       xero_sync_error: null,
-      status: awaitingPayment ? "awaiting_payment" : "awaiting_invoice",
+      status: crmStatus,
       issued_at: issuedAt,
       due_date: dueDate,
-      cancellation_eligible_at: addDays(dueDate, 28),
+      cancellation_eligible_at: options?.markCrmPaid ? null : addDays(dueDate, 28),
+      ...(options?.markCrmPaid ? { paid_at: issuedAt } : {}),
       xero_amount_due: xeroInv.AmountDue ?? invoiceAmount,
       xero_amount_paid: xeroInv.AmountPaid ?? 0,
       xero_total: xeroInv.Total ?? invoiceAmount,
@@ -578,7 +675,7 @@ export async function createXeroInvoiceForOrder(
     .eq("id", inv.id)
   if (upErr) throw new Error(upErr.message)
 
-  if (order.deal_id) {
+  if (order.deal_id && !options?.preserveDealStage) {
     const latest = await loadOrderInvoices(admin, orderId)
     const nextDue = earliestOpenInvoiceDueDate(latest) ?? dueDate
     await admin
@@ -592,7 +689,12 @@ export async function createXeroInvoiceForOrder(
       .eq("id", order.deal_id)
   }
 
-  if (xeroInvoiceEmailOnCreate() && xeroInv.Status === "AUTHORISED" && !inv.invoice_emailed_at) {
+  if (
+    !options?.skipEmail &&
+    xeroInvoiceEmailOnCreate() &&
+    xeroInv.Status === "AUTHORISED" &&
+    !inv.invoice_emailed_at
+  ) {
     const packageName = invoiceLines.map((line) => line.packageName).join(", ")
     const extraCc = await loadDealClientCcEmails(admin, order.deal_id)
     const emailResult = await sendXeroInvoiceEmail({

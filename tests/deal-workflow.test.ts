@@ -12,7 +12,9 @@ import {
   DEAL_NEXT_ACTION_OPTIONS,
   DEAL_STAGE_LABELS,
   DEAL_STAGES,
+  dealCanCreateInternalXeroInvoice,
   dealConfirmedOffPlatform,
+  dealHidesInternalInvoiceResend,
   dealStageCountsAsSold,
   dealStageHasSignedBookingForm,
   dealStageHoldsPurchasedStock,
@@ -132,6 +134,18 @@ test("only paid stages are ready to fulfil; unpaid signed deals stay awaiting pa
   assert.equal(
     dealConfirmedOffPlatform({ order_id: null, stage: "proposal" }),
     false,
+  )
+  assert.equal(
+    dealCanCreateInternalXeroInvoice({ stage: "paid_confirmed", xero_invoice_id: null }),
+    true,
+  )
+  assert.equal(
+    dealHidesInternalInvoiceResend({
+      stage: "paid_confirmed",
+      xero_invoice_id: "xero-1",
+      invoice_emailed_at: null,
+    }),
+    true,
   )
 })
 

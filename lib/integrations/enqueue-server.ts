@@ -218,7 +218,13 @@ export async function enqueueOrderPlacedServer(
 
 export async function enqueueInvoiceCreateServer(
   orderId: string,
-  options?: { retry?: boolean },
+  options?: {
+    retry?: boolean
+    skipEmail?: boolean
+    preserveDealStage?: boolean
+    allowPrepaid?: boolean
+    markCrmPaid?: boolean
+  },
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   const id = orderId.trim()
   if (!id) return { ok: false, message: "Order id is missing." }
@@ -246,13 +252,19 @@ export async function enqueueInvoiceCreateServer(
   }
 
   const requeue = Boolean(options?.retry)
+  const createFlags = {
+    ...(options?.skipEmail ? { skip_email: true } : {}),
+    ...(options?.preserveDealStage ? { preserve_deal_stage: true } : {}),
+    ...(options?.allowPrepaid ? { allow_prepaid: true } : {}),
+    ...(options?.markCrmPaid ? { mark_crm_paid: true } : {}),
+  }
 
   if (!targets.length) {
     return enqueueOutboxOnce(
       {
         event_type: "invoice.create",
         idempotency_key: `invoice.create:${id}`,
-        payload: { order_id: id, triggered_at: new Date().toISOString() },
+        payload: { order_id: id, triggered_at: new Date().toISOString(), ...createFlags },
       },
       { requeue },
     )
@@ -268,6 +280,7 @@ export async function enqueueInvoiceCreateServer(
           order_id: id,
           ...(split ? { invoice_id: invoice.id } : {}),
           triggered_at: new Date().toISOString(),
+          ...createFlags,
         },
       },
       { requeue },
