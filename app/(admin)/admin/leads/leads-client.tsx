@@ -154,14 +154,15 @@ export function LeadsClient({
   }> | null>(null)
   const [pending, startTransition] = useTransition()
   const router = useRouter()
-  const [listState, setListState] = usePersistedAdminFilters("zk-admin-leads-filters-v3", {
+  const [listState, setListState] = usePersistedAdminFilters("zk-admin-leads-filters-v4", {
     view: "accounts" as View,
     query: "",
     ownerFilter: "all",
     sourceFilter: "",
     eventFilter: "",
+    lifecycleFilter: "",
   })
-  const { query, ownerFilter, sourceFilter, eventFilter } = listState
+  const { query, ownerFilter, sourceFilter, eventFilter, lifecycleFilter } = listState
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [bulkRaceId, setBulkRaceId] = useState("")
   const view: View = listState.view === "contacts" ? "contacts" : "accounts"
@@ -226,6 +227,8 @@ export function LeadsClient({
         if (client.owner_profile_id !== ownerFilter) return false
       }
       if (sourceFilter && client.source !== sourceFilter) return false
+      if (lifecycleFilter === "client" && client.lifecycle !== "client") return false
+      if (lifecycleFilter === "lead" && client.lifecycle !== "lead") return false
       if (
         eventFilter &&
         !client.interest_race_ids.includes(eventFilter) &&
@@ -235,7 +238,7 @@ export function LeadsClient({
       }
       return matchesQuery(client, q)
     })
-  }, [clients, currentProfileId, eventFilter, ownerFilter, q, sourceFilter])
+  }, [clients, currentProfileId, eventFilter, lifecycleFilter, ownerFilter, q, sourceFilter])
 
   const contactRows = useMemo(() => {
     return filteredClients.flatMap((client) =>
@@ -479,6 +482,19 @@ export function LeadsClient({
                 {label}
               </option>
             ))}
+          </select>
+          <select
+            value={lifecycleFilter}
+            onChange={(e) => setListState((current) => ({ ...current, lifecycleFilter: e.target.value }))}
+            className={cn(
+              "h-9 rounded-md border bg-white px-3 text-[9px]",
+              lifecycleFilter && "border-primary/50 text-primary",
+            )}
+            title="Clients are accounts with a signed booking or order"
+          >
+            <option value="">All statuses</option>
+            <option value="client">Booked clients</option>
+            <option value="lead">Leads</option>
           </select>
           <select
             value={eventFilter}
