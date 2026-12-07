@@ -7,6 +7,7 @@ import {
   type ContractDraft,
 } from "@/lib/contracts/content"
 import { sha256 } from "@/lib/contracts/hash"
+import { loadStoredZkSignature } from "@/lib/contracts/zk-signature"
 
 export type PublicInclusionContract = {
   title: string
@@ -22,6 +23,11 @@ export type PublicInclusionContract = {
   signedAt: string | null
   signerName: string | null
   signerPosition: string | null
+  clientSigned: boolean
+  zkSigned: boolean
+  zkSignerName: string | null
+  zkSignerPosition: string | null
+  zkSignedAt: string | null
 }
 
 export async function getPublicInclusionContract(token: string): Promise<{
@@ -81,6 +87,32 @@ export async function getPublicInclusionContract(token: string): Promise<{
     clientEmail: String(data.client_email ?? ""),
     content: normalizeContractContent(data.content),
   })
+  const [{ data: clientRow }, zk] = await Promise.all([
+    admin
+      .from("inclusion_contract_signatures")
+      .select("signer_name, signer_position, signed_at")
+      .eq("contract_id", data.id)
+      .maybeSingle(),
+    loadStoredZkSignature(String(data.document_ref)),
+  ])
+  const clientName = clientRow?.signer_name
+    ? String(clientRow.signer_name)
+    : data.signer_name
+      ? String(data.signer_name)
+      : null
+  const clientPosition = clientRow?.signer_position
+    ? String(clientRow.signer_position)
+    : data.signer_position
+      ? String(data.signer_position)
+      : null
+  const clientSignedAt = clientRow?.signed_at
+    ? String(clientRow.signed_at)
+    : data.signed_at
+      ? String(data.signed_at)
+      : null
+  const clientSigned = Boolean(clientName)
+  const zkSigned = Boolean(zk.meta)
+  const fullySigned = clientSigned && zkSigned
 
   return {
     unavailableReason: null,
@@ -92,12 +124,17 @@ export async function getPublicInclusionContract(token: string): Promise<{
       clientEmail: draft.clientEmail,
       content: draft.content,
       contentHash: String(data.content_hash),
-      status: status === "signed" ? "signed" : status === "viewed" ? "viewed" : "sent",
+      status: fullySigned ? "signed" : status === "viewed" ? "viewed" : status === "signed" ? "viewed" : "sent",
       createdAt: String(data.created_at ?? data.sent_at ?? new Date().toISOString()),
       expiresAt,
-      signedAt: data.signed_at ? String(data.signed_at) : null,
-      signerName: data.signer_name ? String(data.signer_name) : null,
-      signerPosition: data.signer_position ? String(data.signer_position) : null,
+      signedAt: fullySigned ? (data.signed_at ? String(data.signed_at) : clientSignedAt) : null,
+      signerName: clientName,
+      signerPosition: clientPosition,
+      clientSigned,
+      zkSigned,
+      zkSignerName: zk.meta?.name ?? null,
+      zkSignerPosition: zk.meta?.position ?? null,
+      zkSignedAt: zk.meta?.signedAt ?? null,
     },
   }
 }

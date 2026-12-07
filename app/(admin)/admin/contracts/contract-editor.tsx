@@ -71,6 +71,8 @@ const EVENT_LABELS: Record<string, string> = {
   resent: "Resent",
   viewed: "Opened by the client",
   signed: "Signed",
+  client_signed: "Signed by the recipient",
+  zk_signed: "Signed by ZK",
   voided: "Voided",
 }
 
@@ -117,9 +119,16 @@ export function ContractEditor({
   const [pending, setPending] = useState<"save" | "send" | "void" | "preview" | "duplicate" | null>(null)
   const [confirmVoid, setConfirmVoid] = useState(false)
 
-  const locked = !canManage || !contractIsEditable(initial.status)
+  const partySigned = Boolean(initial.signerName) || initial.events.some((event) =>
+    ["client_signed", "zk_signed", "signed"].includes(event.eventType),
+  )
+  const zkSigned = initial.events.some((event) => event.eventType === "zk_signed")
+  const locked = !canManage || !contractIsEditable(initial.status) || partySigned
   const expired = contractLinkExpired(initial.status, initial.expiresAt)
-  const statusLabel = contractStatusLabel(initial.status, initial.expiresAt)
+  const statusLabel =
+    initial.status !== "signed" && partySigned && !zkSigned
+      ? "Waiting for ZK signature"
+      : contractStatusLabel(initial.status, initial.expiresAt)
 
   const draft = useMemo<ContractDraft>(
     () => ({ title, companyName, clientName, clientEmail, content }),
@@ -227,6 +236,13 @@ export function ContractEditor({
           Signed{initial.signedAt ? ` ${when(initial.signedAt)}` : ""}
           {initial.signerName ? ` by ${initial.signerName}` : ""}
           {initial.signerPosition ? `, ${initial.signerPosition}` : ""}. This copy is locked. Duplicate it if something needs to change.
+        </div>
+      ) : null}
+      {initial.status !== "signed" && partySigned ? (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+          {zkSigned && !initial.signerName
+            ? "ZK has signed. Waiting for the named recipient on the same link."
+            : "The named recipient has signed. Share the same link with Ollie or Michel to sign for ZK."}
         </div>
       ) : null}
       {expired ? (
@@ -539,7 +555,7 @@ export function ContractEditor({
           />
         </label>
         <p className="mt-2 text-xs text-[#80848d]">
-          The client adds their name, position, signature, and the date on the signing page.
+          The named recipient and an authorised ZK representative (Ollie or Michel) both sign on the same link.
         </p>
       </section>
 

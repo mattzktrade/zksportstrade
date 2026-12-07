@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation"
 
 export default function MarketingLeadsIntegrationPage() {
-  redirect("/admin/templates")
+  redirect("/admin/marketing/follow-up")
 }

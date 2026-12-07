@@ -3,7 +3,7 @@
 import Image from "next/image"
 import { useRef, useState } from "react"
 import { CheckCircle2, Download, Eraser, LockKeyhole } from "lucide-react"
-import { CONTRACT_SIGNATURE_CONSENT } from "@/lib/contracts/content"
+import { CONTRACT_SIGNATURE_CONSENT, CONTRACT_ZK_SIGNATURE_CONSENT } from "@/lib/contracts/content"
 import type { PublicInclusionContract } from "@/lib/contracts/public"
 import { SignatureCapture, type SignatureCaptureHandle } from "@/components/signature-capture"
 import { BRAND_RED, LOGO_MAIN } from "@/lib/branding"
@@ -14,33 +14,37 @@ function isoDate(value: string): string {
   return value.slice(0, 10)
 }
 
-export function ContractSigningClient({
+function PartySignPanel({
+  title,
+  completeLabel,
+  completedName,
+  completedPosition,
+  consentText,
+  defaultName,
+  party,
   token,
-  form,
+  contentHash,
+  onComplete,
 }: {
+  title: string
+  completeLabel: string
+  completedName: string | null
+  completedPosition: string | null
+  consentText: string
+  defaultName: string
+  party: "client" | "zk"
   token: string
-  form: PublicInclusionContract
+  contentHash: string
+  onComplete: (name: string, position: string) => void
 }) {
   const padRef = useRef<SignatureCaptureHandle | null>(null)
   const [hasInk, setHasInk] = useState(false)
-  const [signerName, setSignerName] = useState(form.clientName)
+  const [signerName, setSignerName] = useState(defaultName)
   const [signerPosition, setSignerPosition] = useState("")
   const [consent, setConsent] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState("")
-  const [signed, setSigned] = useState(form.status === "signed")
-  const facts = [
-    ["Event", form.content.event],
-    ["Dates", form.content.dates],
-    ["Operating hours", form.content.operatingHours],
-    ["Guest allocation", form.content.guestAllocation],
-  ].filter(([, value]) => value.trim())
-
-  const expiry = new Date(form.expiresAt).toLocaleString("en-GB", {
-    dateStyle: "long",
-    timeStyle: "short",
-    timeZone: "UTC",
-  })
+  const signed = Boolean(completedName)
 
   async function submit() {
     if (signerName.trim().length < 2) {
@@ -57,7 +61,7 @@ export function ContractSigningClient({
       return
     }
     if (!consent) {
-      setError("Please confirm you accept these inclusions.")
+      setError(party === "zk" ? "Please confirm you are authorised to sign for ZK." : "Please confirm you accept these terms.")
       return
     }
     setSubmitting(true)
@@ -68,22 +72,128 @@ export function ContractSigningClient({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           token,
+          party,
           signerName: signerName.trim(),
           signerPosition: signerPosition.trim(),
-          contentHash: form.contentHash,
+          contentHash,
           signatureDataUrl,
           consent: true,
         }),
       })
       const payload = (await response.json()) as { error?: string }
       if (!response.ok) throw new Error(payload.error || "Could not record your signature.")
-      setSigned(true)
+      onComplete(signerName.trim(), signerPosition.trim())
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "Could not record your signature.")
     } finally {
       setSubmitting(false)
     }
   }
+
+  return (
+    <div className="rounded-lg border border-[#e5e5e5] p-4">
+      <h3 className="text-sm font-bold">{title}</h3>
+      {signed ? (
+        <div className="mt-4 rounded-md border border-[#e5e5e5] bg-[#f7f7f7] p-4 text-center">
+          <CheckCircle2 className="mx-auto h-7 w-7 text-[#010101]" />
+          <p className="mt-2 text-sm font-bold">{completeLabel}</p>
+          <p className="mt-1 text-xs leading-5 text-[#6b6b6b]">
+            {completedName}
+            {completedPosition ? `, ${completedPosition}` : ""}
+          </p>
+        </div>
+      ) : (
+        <>
+          <div className="mt-4 flex items-center justify-between gap-3">
+            <label className="text-xs font-semibold text-[#6b6b6b]">Signature</label>
+            <button
+              type="button"
+              onClick={() => padRef.current?.clear()}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#6b6b6b] hover:text-[#010101]"
+            >
+              <Eraser className="h-3.5 w-3.5" /> Clear
+            </button>
+          </div>
+          <SignatureCapture
+            padRef={padRef}
+            disabled={false}
+            typedName={signerName}
+            onHasInkChange={setHasInk}
+            className="mt-3 h-28 w-full border-b border-[#010101] bg-white"
+          />
+          <p className="mt-2 text-xs text-[#6b6b6b]">Date : {isoDate(new Date().toISOString())}</p>
+          <div className="mt-4 grid gap-3">
+            <label className="block text-sm font-semibold">
+              Full legal name
+              <input
+                value={signerName}
+                onChange={(event) => setSignerName(event.target.value)}
+                autoComplete="name"
+                maxLength={160}
+                className="mt-2 h-11 w-full rounded-md border border-[#d4d4d4] px-3 font-normal outline-none focus:border-[#F90202] focus:ring-2 focus:ring-[#F90202]/15"
+              />
+            </label>
+            <label className="block text-sm font-semibold">
+              Position
+              <input
+                value={signerPosition}
+                onChange={(event) => setSignerPosition(event.target.value)}
+                autoComplete="organization-title"
+                maxLength={160}
+                className="mt-2 h-11 w-full rounded-md border border-[#d4d4d4] px-3 font-normal outline-none focus:border-[#F90202] focus:ring-2 focus:ring-[#F90202]/15"
+              />
+            </label>
+          </div>
+          <label className="mt-4 flex items-start gap-3 text-sm leading-6 text-[#333]">
+            <input
+              type="checkbox"
+              checked={consent}
+              onChange={(event) => setConsent(event.target.checked)}
+              className="mt-1 h-4 w-4 accent-[#F90202]"
+            />
+            <span>{consentText}</span>
+          </label>
+          {error ? <p className="mt-3 text-sm font-semibold text-[#F90202]">{error}</p> : null}
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => void submit()}
+            className="mt-4 h-11 w-full rounded-md bg-[#010101] px-5 text-sm font-bold text-white hover:bg-[#222] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {submitting ? "Recording secure signature…" : party === "zk" ? "Sign for ZK" : "Agree and sign"}
+          </button>
+        </>
+      )}
+    </div>
+  )
+}
+
+export function ContractSigningClient({
+  token,
+  form,
+}: {
+  token: string
+  form: PublicInclusionContract
+}) {
+  const [clientSigned, setClientSigned] = useState(form.clientSigned)
+  const [clientName, setClientName] = useState(form.signerName)
+  const [clientPosition, setClientPosition] = useState(form.signerPosition)
+  const [zkSigned, setZkSigned] = useState(form.zkSigned)
+  const [zkName, setZkName] = useState(form.zkSignerName)
+  const [zkPosition, setZkPosition] = useState(form.zkSignerPosition)
+  const fullySigned = clientSigned && zkSigned
+  const facts = [
+    ["Event", form.content.event],
+    ["Dates", form.content.dates],
+    ["Operating hours", form.content.operatingHours],
+    ["Guest allocation", form.content.guestAllocation],
+  ].filter(([, value]) => value.trim())
+
+  const expiry = new Date(form.expiresAt).toLocaleString("en-GB", {
+    dateStyle: "long",
+    timeStyle: "short",
+    timeZone: "UTC",
+  })
 
   return (
     <main className="min-h-screen bg-[#f3f3f3] px-4 py-8 text-[#010101] sm:px-6 lg:py-12">
@@ -176,46 +286,56 @@ export function ContractSigningClient({
               ))}
             </div>
 
-            <div className="mt-12 grid gap-10 md:grid-cols-[1fr_280px] md:items-end">
-              <p className="text-xs font-bold uppercase leading-6 tracking-wide">
-                {form.content.confirmationIntro}
-              </p>
-              <div>
-                {signed ? (
-                  <div className="rounded-md border border-[#e5e5e5] bg-[#f7f7f7] p-4 text-center">
-                    <CheckCircle2 className="mx-auto h-8 w-8 text-[#010101]" />
-                    <p className="mt-2 text-sm font-bold">Your signature is complete</p>
-                    <p className="mt-1 text-xs leading-5 text-[#6b6b6b]">
-                      {form.signerName || signerName
-                        ? `${form.signerName || signerName}${form.signerPosition || signerPosition ? `, ${form.signerPosition || signerPosition}` : ""}. `
-                        : ""}
-                      ZK has been notified. A copy of the signed document has been sent by email.
-                    </p>
-                  </div>
-                ) : (
-                  <>
-                    <div className="flex items-center justify-between gap-3">
-                      <label className="text-xs font-semibold text-[#6b6b6b]">Client signature</label>
-                      <button
-                        type="button"
-                        onClick={() => padRef.current?.clear()}
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#6b6b6b] hover:text-[#010101]"
-                      >
-                        <Eraser className="h-3.5 w-3.5" /> Clear
-                      </button>
-                    </div>
-                    <SignatureCapture
-                      padRef={padRef}
-                      disabled={signed}
-                      typedName={signerName}
-                      onHasInkChange={setHasInk}
-                      className="mt-3 h-28 w-full border-b border-[#010101] bg-white"
-                    />
-                    <p className="mt-2 text-xs text-[#6b6b6b]">Date : {isoDate(new Date().toISOString())}</p>
-                  </>
-                )}
+            <p className="mt-12 text-xs font-bold uppercase leading-6 tracking-wide">
+              {form.content.confirmationIntro}
+            </p>
+
+            {fullySigned ? (
+              <div className="mt-8 rounded-md border border-[#e5e5e5] bg-[#f7f7f7] p-4 text-center">
+                <CheckCircle2 className="mx-auto h-8 w-8 text-[#010101]" />
+                <p className="mt-2 text-sm font-bold">This contract is fully signed</p>
+                <p className="mt-1 text-xs leading-5 text-[#6b6b6b]">
+                  {clientName}
+                  {clientPosition ? `, ${clientPosition}` : ""} and {zkName}
+                  {zkPosition ? `, ${zkPosition}` : ""}. A copy has been sent by email.
+                </p>
               </div>
-            </div>
+            ) : (
+              <div className="mt-8 grid gap-4 md:grid-cols-2">
+                <PartySignPanel
+                  title={`${form.clientName || "Recipient"} signature`}
+                  completeLabel="Recipient signature is complete"
+                  completedName={clientSigned ? clientName : null}
+                  completedPosition={clientSigned ? clientPosition : null}
+                  consentText={CONTRACT_SIGNATURE_CONSENT}
+                  defaultName={form.clientName}
+                  party="client"
+                  token={token}
+                  contentHash={form.contentHash}
+                  onComplete={(name, position) => {
+                    setClientSigned(true)
+                    setClientName(name)
+                    setClientPosition(position)
+                  }}
+                />
+                <PartySignPanel
+                  title="ZK Sports & Entertainment signature"
+                  completeLabel="ZK signature is complete"
+                  completedName={zkSigned ? zkName : null}
+                  completedPosition={zkSigned ? zkPosition : null}
+                  consentText={CONTRACT_ZK_SIGNATURE_CONSENT}
+                  defaultName=""
+                  party="zk"
+                  token={token}
+                  contentHash={form.contentHash}
+                  onComplete={(name, position) => {
+                    setZkSigned(true)
+                    setZkName(name)
+                    setZkPosition(position)
+                  }}
+                />
+              </div>
+            )}
           </div>
 
           <div className="border-t border-[#e5e5e5] px-8 py-8 sm:px-10">
@@ -232,57 +352,10 @@ export function ContractSigningClient({
               </a>
             </div>
           </div>
-
-          {!signed ? (
-            <div className="border-t border-[#e5e5e5] px-8 py-8 sm:px-10">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <label className="block text-sm font-semibold" htmlFor="signer-name">
-                  Full legal name
-                  <input
-                    id="signer-name"
-                    value={signerName}
-                    onChange={(event) => setSignerName(event.target.value)}
-                    autoComplete="name"
-                    maxLength={160}
-                    className="mt-2 h-11 w-full rounded-md border border-[#d4d4d4] px-3 font-normal outline-none focus:border-[#F90202] focus:ring-2 focus:ring-[#F90202]/15"
-                  />
-                </label>
-                <label className="block text-sm font-semibold" htmlFor="signer-position">
-                  Position
-                  <input
-                    id="signer-position"
-                    value={signerPosition}
-                    onChange={(event) => setSignerPosition(event.target.value)}
-                    autoComplete="organization-title"
-                    maxLength={160}
-                    className="mt-2 h-11 w-full rounded-md border border-[#d4d4d4] px-3 font-normal outline-none focus:border-[#F90202] focus:ring-2 focus:ring-[#F90202]/15"
-                  />
-                </label>
-              </div>
-              <label className="mt-5 flex items-start gap-3 text-sm leading-6 text-[#333]">
-                <input
-                  type="checkbox"
-                  checked={consent}
-                  onChange={(event) => setConsent(event.target.checked)}
-                  className="mt-1 h-4 w-4 accent-[#F90202]"
-                />
-                <span>{CONTRACT_SIGNATURE_CONSENT}</span>
-              </label>
-              {error ? <p className="mt-4 text-sm font-semibold text-[#F90202]">{error}</p> : null}
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={submit}
-                className="mt-6 h-12 w-full rounded-md bg-[#010101] px-5 font-bold text-white hover:bg-[#222] disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {submitting ? "Recording secure signature…" : "Agree and sign"}
-              </button>
-            </div>
-          ) : null}
         </section>
         <p className="mt-5 text-center text-xs leading-5 text-[#6b6b6b]">
-          Do not forward this private signing link. Signature evidence includes the document
-          snapshot, timestamp, IP address, and browser details.
+          Share this link only with the named recipient and an authorised ZK signatory.
+          Signature evidence includes the document snapshot, timestamp, IP address, and browser details.
         </p>
       </div>
     </main>

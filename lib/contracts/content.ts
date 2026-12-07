@@ -1,7 +1,10 @@
 export const CONTRACT_LINK_DAYS = 30
 
 export const CONTRACT_SIGNATURE_CONSENT =
-  "I confirm I am authorised to accept these booking inclusions for the company named above, and I agree that my electronic signature is valid."
+  "I confirm I am authorised to accept these terms for the party named above, and I agree that my electronic signature is valid."
+
+export const CONTRACT_ZK_SIGNATURE_CONSENT =
+  "I confirm I am authorised to sign this agreement for ZK Sports & Entertainment, and I agree that my electronic signature is valid."
 
 export type ContractSection = {
   id: string

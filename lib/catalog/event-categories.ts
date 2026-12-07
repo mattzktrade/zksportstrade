@@ -46,3 +46,9 @@ export const ENQUIRY_EVENT_CATEGORIES = EVENT_CATEGORIES.filter(
 export function isEnquiryEventCategory(value: string): value is Exclude<EventCategory, "formula_1"> {
   return ENQUIRY_EVENT_CATEGORIES.includes(value as Exclude<EventCategory, "formula_1">)
 }
+
+/** Legacy F1 rows may have a blank category. Football and other enquiry sports never count. */
+export function isFormula1CatalogEvent(category: string | null | undefined): boolean {
+  const value = (category ?? "formula_1").trim().toLowerCase()
+  return value === "formula_1" || value === ""
+}

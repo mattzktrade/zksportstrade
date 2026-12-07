@@ -397,53 +397,36 @@ function drawSections(writer: Writer, draft: ContractDraft) {
   })
 }
 
-function drawAcknowledgementAndSignature(
+function drawSignatureBox(
   writer: Writer,
-  draft: ContractDraft,
+  x: number,
+  yTop: number,
+  width: number,
+  height: number,
+  emptyLabel: string,
   signature: ContractPdfSignature | null | undefined,
   image: PDFImage | null,
   issuedAt: string,
 ) {
-  const gap = 28
-  const leftWidth = 270
-  const boxWidth = A4[0] - MARGIN * 2 - leftWidth - gap
-  const ack = (draft.content.confirmationIntro || "").toUpperCase()
-  const ackLines = wrap(ack, writer.bold, 8.5, leftWidth).filter(Boolean)
-  const extraLines = signature
-    ? [signature.name, signature.position].filter((value) => value.trim())
-    : []
-  const boxHeight = Math.max(92, ackLines.length * 13 + 16, extraLines.length * 11 + 56)
-  writer.ensure(boxHeight + 16)
-  const yTop = writer.y
-  ackLines.forEach((line, index) => {
-    writer.page.drawText(line, {
-      x: MARGIN,
-      y: yTop - 12 - index * 13,
-      size: 8.5,
-      font: writer.bold,
-      color: BLACK,
-    })
-  })
-  const boxX = MARGIN + leftWidth + gap
-  const boxY = yTop - boxHeight
+  const boxY = yTop - height
   if (signature && image) {
-    const scaled = image.scaleToFit(boxWidth - 8, Math.max(28, boxHeight - 48))
+    const scaled = image.scaleToFit(width - 8, Math.max(28, height - 48))
     writer.page.drawImage(image, {
-      x: boxX,
+      x,
       y: boxY + 40,
       width: scaled.width,
       height: scaled.height,
     })
   }
   writer.page.drawLine({
-    start: { x: boxX, y: boxY + 32 },
-    end: { x: boxX + boxWidth, y: boxY + 32 },
+    start: { x, y: boxY + 32 },
+    end: { x: x + width, y: boxY + 32 },
     thickness: 0.8,
     color: BLACK,
   })
-  const nameLabel = signature?.name ? pdfSafe(signature.name) : "Client signature"
+  const nameLabel = signature?.name ? pdfSafe(signature.name) : emptyLabel
   writer.page.drawText(nameLabel, {
-    x: boxX,
+    x,
     y: boxY + 20,
     size: 8,
     font: signature?.name ? writer.bold : writer.regular,
@@ -451,7 +434,7 @@ function drawAcknowledgementAndSignature(
   })
   if (signature?.position) {
     writer.page.drawText(pdfSafe(signature.position), {
-      x: boxX,
+      x,
       y: boxY + 10,
       size: 7,
       font: writer.regular,
@@ -459,13 +442,55 @@ function drawAcknowledgementAndSignature(
     })
   }
   writer.page.drawText(`Date : ${isoDate(signature?.signedAt ?? issuedAt)}`, {
-    x: boxX,
+    x,
     y: boxY + 1,
     size: 8,
     font: writer.regular,
     color: MUTED,
   })
-  writer.y = boxY - 18
+}
+
+function drawAcknowledgementAndSignature(
+  writer: Writer,
+  draft: ContractDraft,
+  signature: ContractPdfSignature | null | undefined,
+  image: PDFImage | null,
+  zkSignature: ContractPdfSignature | null | undefined,
+  zkImage: PDFImage | null,
+  issuedAt: string,
+) {
+  const ack = (draft.content.confirmationIntro || "").toUpperCase()
+  const ackWidth = A4[0] - MARGIN * 2
+  const ackLines = wrap(ack, writer.bold, 8.5, ackWidth).filter(Boolean)
+  const gap = 24
+  const boxWidth = (ackWidth - gap) / 2
+  const boxHeight = 92
+  writer.ensure(ackLines.length * 13 + boxHeight + 28)
+  ackLines.forEach((line) => {
+    writer.page.drawText(line, {
+      x: MARGIN,
+      y: writer.y,
+      size: 8.5,
+      font: writer.bold,
+      color: BLACK,
+    })
+    writer.y -= 13
+  })
+  writer.y -= 10
+  const yTop = writer.y
+  drawSignatureBox(writer, MARGIN, yTop, boxWidth, boxHeight, "Recipient signature", signature, image, issuedAt)
+  drawSignatureBox(
+    writer,
+    MARGIN + boxWidth + gap,
+    yTop,
+    boxWidth,
+    boxHeight,
+    "ZK Sports & Entertainment",
+    zkSignature,
+    zkImage,
+    issuedAt,
+  )
+  writer.y = yTop - boxHeight - 18
 }
 
 export async function generateInclusionContractPdf(input: {
@@ -473,6 +498,7 @@ export async function generateInclusionContractPdf(input: {
   draft: ContractDraft
   issuedAt?: string
   signature?: ContractPdfSignature | null
+  zkSignature?: ContractPdfSignature | null
 }): Promise<Uint8Array> {
   const issuedAt = input.issuedAt || new Date().toISOString()
   const pdf = await PDFDocument.create()
@@ -492,13 +518,29 @@ export async function generateInclusionContractPdf(input: {
       signatureImage = null
     }
   }
+  let zkSignatureImage: PDFImage | null = null
+  if (input.zkSignature?.pngBytes?.length) {
+    try {
+      zkSignatureImage = await pdf.embedPng(input.zkSignature.pngBytes)
+    } catch {
+      zkSignatureImage = null
+    }
+  }
 
   const quoteY = drawLetterhead(writer, input.documentRef, logo)
   drawDateAndBillTo(writer, input.draft, input.documentRef, issuedAt, quoteY)
   drawCenteredTitle(writer, input.draft.title)
   drawDetailsTable(writer, input.draft)
   drawSections(writer, input.draft)
-  drawAcknowledgementAndSignature(writer, input.draft, input.signature, signatureImage, issuedAt)
+  drawAcknowledgementAndSignature(
+    writer,
+    input.draft,
+    input.signature,
+    signatureImage,
+    input.zkSignature,
+    zkSignatureImage,
+    issuedAt,
+  )
 
   const pages = pdf.getPages()
   pages.forEach((page, index) => {

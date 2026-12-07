@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { describe, it } from "node:test"
 import { nativeEventId, stripTrailingYear } from "../lib/catalog/event-id"
-import { ENQUIRY_EVENT_CATEGORIES, isEnquiryEventCategory } from "../lib/catalog/event-categories"
+import { ENQUIRY_EVENT_CATEGORIES, isEnquiryEventCategory, isFormula1CatalogEvent } from "../lib/catalog/event-categories"
 import {
   catalogMatchMessage,
   findEventCatalogMatches,
@@ -41,6 +41,10 @@ describe("enquiry catalog ids and names", () => {
     assert.equal(isEnquiryEventCategory("nfl"), true)
     assert.equal(isEnquiryEventCategory("horse_racing"), true)
     assert.equal(isEnquiryEventCategory("formula_1"), false)
+    assert.equal(isFormula1CatalogEvent("formula_1"), true)
+    assert.equal(isFormula1CatalogEvent(null), true)
+    assert.equal(isFormula1CatalogEvent("football"), false)
+    assert.equal(isFormula1CatalogEvent("other"), false)
     const src = readFileSync("components/admin/enquiry-catalog-create.tsx", "utf8")
     assert.match(src, /useState<EventCategory \| "">\(""\)/)
     assert.match(src, /Select a category/)

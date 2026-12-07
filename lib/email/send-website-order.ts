@@ -1,5 +1,6 @@
 import { Resend } from "resend"
 import { getResendApiKey, getResendFromAddress } from "@/lib/email/config"
+import { invoiceFromUsdAmount } from "@/lib/crm/deal-invoice-currency"
 import { ADGP_NOTIFY_EMAILS } from "@/lib/integrations/adgp/config"
 
 export type WebsiteOrderEmailPayload = {
@@ -31,6 +32,25 @@ function formatMoney(amount: number, currency: string): string {
   }
 }
 
+const AED_PRESENTMENT_STEP = 25
+
+function roundAedPresentment(amount: number): number {
+  if (!(amount > 0)) return 0
+  return Math.ceil(amount / AED_PRESENTMENT_STEP) * AED_PRESENTMENT_STEP
+}
+
+/** Guest emails show AED; stored order currency and staff notify emails stay USD. */
+function formatCustomerMoney(amount: number, currency: string, guests?: number): string {
+  const code = (currency || "USD").trim().toUpperCase() || "USD"
+  if (code === "USD") {
+    const perGuest = guests && guests > 0 ? amount / guests : amount
+    const aedEach = roundAedPresentment(invoiceFromUsdAmount(perGuest, "AED"))
+    const total = guests && guests > 0 ? aedEach * guests : aedEach
+    return formatMoney(total, "AED")
+  }
+  return formatMoney(roundAedPresentment(amount), code)
+}
+
 function experienceLine(packageName: string, day?: string | null): string {
   const label = day?.trim()
   return label ? `${packageName} — ${label}` : packageName
@@ -52,7 +72,7 @@ export function websiteCustomerEmailHtml(p: WebsiteOrderEmailPayload): string {
     `<p><strong>Booking reference:</strong> ${escapeHtml(p.orderReference)}<br/>`,
     `<strong>Experience:</strong> ${escapeHtml(experienceLine(p.packageName, p.day))}<br/>`,
     `<strong>Guests:</strong> ${p.guests}<br/>`,
-    `<strong>Total paid:</strong> ${escapeHtml(formatMoney(p.totalAmount, p.currency))}</p>`,
+    `<strong>Total paid:</strong> ${escapeHtml(formatCustomerMoney(p.totalAmount, p.currency, p.guests))}</p>`,
     `<p>Tickets are issued digitally by the promoter closer to race week. We will follow up with guest details then.</p>`,
     `<p>Questions: <a href="mailto:clientservices@zk-sports.com">clientservices@zk-sports.com</a> or WhatsApp +971 50 912 0374.</p>`,
     `<p>ZK Sports &amp; Entertainment</p>`,

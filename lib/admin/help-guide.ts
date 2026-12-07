@@ -4,6 +4,7 @@ export const HELP_TOPIC_IDS = [
   "rules",
   "sales",
   "sales-process",
+  "marketing",
   "assistant",
   "inventory",
   "portal",
@@ -156,7 +157,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     blocks: [
       {
         type: "p",
-        text: "If a name is greyed out, it is not built yet. Marketing is like that — skip it.",
+        text: "If a name is greyed out, it is not built yet.",
       },
       {
         type: "cards",
@@ -267,8 +268,8 @@ export const HELP_TOPICS: HelpTopic[] = [
           },
           {
             title: "Templates",
-            body: "Email and WhatsApp follow-up for Meta marketing leads. Edit the three messages and turn automatic sending on or off.",
-            href: "/admin/templates",
+            body: "Moved to Marketing → Lead follow-up. Email and WhatsApp follow-up for Meta marketing leads.",
+            href: "/admin/marketing/follow-up",
           },
           // CRM imports is hidden from Sales nav. Restore this card if the page is shown again.
           // {
@@ -492,7 +493,7 @@ export const HELP_TOPICS: HelpTopic[] = [
           },
           {
             q: "Where do Facebook / Meta marketing leads go?",
-            a: "They appear on Sales → Enquiries with source Marketing, the form notes, and the person's email and phone. They can get a three-stage email and WhatsApp follow-up until they reply or someone on the team takes over. Edit the messages in Sales → Templates.",
+            a: "They appear on Sales → Enquiries with source Marketing, the form notes, and the person's email and phone. They can get a three-stage email and WhatsApp follow-up until they reply or someone on the team takes over. Edit the messages in Marketing → Lead follow-up.",
           },
           {
             q: "Can I log an enquiry for an event we do not sell yet?",
@@ -623,7 +624,7 @@ export const HELP_TOPICS: HelpTopic[] = [
           "Message 1 (email and WhatsApp), 5 minutes after the lead comes in: thanks for their interest, they can book on the page or reply with guest numbers and days, and we'll call shortly.",
           "Message 2, 24 hours later: we've tried to reach you, race weekend is getting close, reply with guest numbers and a good time to call.",
           "Message 3, 3 days after message 2: we'll close this off for now; reply and we'll pick it up straight away (WhatsApp: reply YES, or STOP).",
-          "Messages 2 and 3 only send between 9am and 8pm in the lead's local time. Edit the wording in Sales → Templates.",
+          "Messages 2 and 3 only send between 9am and 8pm in the lead's local time. Edit the wording in Marketing → Lead follow-up.",
           "The messages stop as soon as the lead replies, you log a call where you spoke to them, they book, or someone stops them on the enquiry.",
         ],
       },
@@ -675,6 +676,73 @@ export const HELP_TOPICS: HelpTopic[] = [
             q: "The lead needs stock we don't have.",
             a: "Move it to Sourcing straight after speaking to them. Otherwise it moves to Deciding on its own after 24 hours.",
           },
+        ],
+      },
+    ],
+  },
+  {
+    id: "marketing",
+    nav: "Marketing",
+    title: "Marketing",
+    summary: "Season calendar, audiences, newsletters, Meta campaigns, and lead follow-up.",
+    keywords: [
+      "marketing",
+      "newsletter",
+      "calendar",
+      "audience",
+      "segment",
+      "campaign",
+      "unsubscribe",
+      "abu dhabi",
+      "follow-up",
+      "templates",
+      "meta",
+    ],
+    blocks: [
+      {
+        type: "p",
+        text: "Marketing emails people who already gave us their details. One purpose per send. Jenny thanks booked guests from Operations. Marketing sells the next hold. Do not invent prices.",
+      },
+      {
+        type: "cards",
+        title: "Pages",
+        items: [
+          {
+            title: "Calendar",
+            body: "Due this week, then the next six weeks. Post-event after each GP, one season-open before the opener, then race pushes in order. Ops thank-you is read-only in Operations.",
+            href: "/admin/marketing/calendar",
+          },
+          {
+            title: "Campaigns",
+            body: "Meta lead funnel: replies, calls, bookings.",
+            href: "/admin/marketing/campaigns",
+          },
+          {
+            title: "Audiences",
+            body: "Open a saved group to see everyone, edit filters, and add or remove people. Live groups auto-add new matches; removals and opt-outs stay out.",
+            href: "/admin/marketing/audiences",
+          },
+          {
+            title: "Newsletters",
+            body: "Write, test, send. Judge bookings, then enquiries, then clicks. Opens are inflated.",
+            href: "/admin/marketing/newsletters",
+          },
+          {
+            title: "Lead follow-up",
+            body: "The three-stage Meta email and WhatsApp sequence. Website and manual enquiries stay off it.",
+            href: "/admin/marketing/follow-up",
+          },
+        ],
+      },
+      {
+        type: "bullets",
+        title: "Cadence",
+        items: [
+          "Jenny thanks booked guests from Operations on race day.",
+          "Day +3: enquired, did not book. Day +14: booked guests — next-year hold.",
+          "One season-open send 90 days before the next opener (Australia first). Do not invent prices.",
+          "Race pushes open about 10 weeks out, in race order, spaced so the slate is not spammy.",
+          "Paste a real early-bird line in the offer block when you have it. Leave it blank otherwise.",
         ],
       },
     ],

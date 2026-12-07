@@ -5,6 +5,7 @@ import {
   getResendApiKey,
   getResendFromAddress,
 } from "@/lib/email/config"
+import { clientSignedNotificationRecipients } from "@/lib/email/send-booking-form"
 
 type EmailResult = { ok: boolean; skipped?: string; error?: string }
 
@@ -86,6 +87,40 @@ export function sendInclusionContractEmail(input: {
     ].join(""),
     attachments: pdfAttachment(input.documentRef, input.pdf),
   })
+}
+
+export async function sendInclusionContractZkCountersignEmail(input: {
+  documentRef: string
+  title: string
+  clientName: string
+  companyName: string
+  eventName: string
+  signingUrl: string
+}): Promise<EmailResult> {
+  const recipients = clientSignedNotificationRecipients()
+  if (!recipients.length) {
+    return { ok: false, skipped: "No ZK signatory email addresses were found." }
+  }
+  const apiKey = getResendApiKey()
+  const from = getResendFromAddress()
+  if (!apiKey || !from) {
+    return { ok: false, skipped: "RESEND_API_KEY or email sender is not configured" }
+  }
+  const resend = new Resend(apiKey)
+  const { error } = await resend.emails.send({
+    from,
+    to: recipients,
+    subject: `ZK signature required — ${input.documentRef}`,
+    html: [
+      "<p>The named party has signed a ZK contract. An authorised ZK representative (Ollie or Michel) needs to countersign the same link.</p>",
+      `<p><strong>${escapeHtml(input.eventName || input.title)}</strong><br/>`,
+      `Party: ${escapeHtml(input.companyName)}<br/>`,
+      `Signed by: ${escapeHtml(input.clientName)}<br/>`,
+      `Reference: ${escapeHtml(input.documentRef)}</p>`,
+      `<p><a href="${escapeHtml(input.signingUrl)}" style="display:inline-block;background:#F90202;color:#fff;text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:700">Review and sign for ZK</a></p>`,
+    ].join(""),
+  })
+  return error ? { ok: false, error: error.message } : { ok: true }
 }
 
 export function sendInclusionContractSignedEmail(input: {

@@ -14,6 +14,7 @@ import {
   Search,
   ShieldAlert,
   Warehouse,
+  Megaphone,
   Wrench,
 } from "lucide-react"
 import { AdminPageHeader, AdminPanel } from "@/components/admin/admin-page-kit"
@@ -35,6 +36,7 @@ const TOPIC_ICONS: Record<HelpTopicId, typeof BookOpen> = {
   rules: ShieldAlert,
   sales: BriefcaseBusiness,
   "sales-process": Route,
+  marketing: Megaphone,
   assistant: Bot,
   inventory: Warehouse,
   portal: PackageSearch,

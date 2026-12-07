@@ -51,7 +51,10 @@ describe("admin help guide", () => {
     assert.ok(meta.questions.some((item) => /meta/i.test(item.q) || /meta/i.test(item.a)))
 
     const templates = searchHelp("templates")
-    assert.ok(templates.topics.some((topic) => topic.id === "pages" || topic.id === "sales"))
+    assert.ok(templates.topics.some((topic) => topic.id === "pages" || topic.id === "sales" || topic.id === "marketing"))
+
+    const newsletter = searchHelp("newsletter")
+    assert.ok(newsletter.topics.some((topic) => topic.id === "marketing"))
 
     const assistant = searchHelp("assistant")
     assert.ok(assistant.topics.some((topic) => topic.id === "assistant"))

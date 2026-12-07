@@ -21,6 +21,7 @@ import {
 import { generateInclusionContractPdf } from "@/lib/contracts/pdf"
 import { missingContractsTable } from "@/lib/contracts/queries"
 import { createContractDocumentUrl, uploadContractDocument } from "@/lib/contracts/storage"
+import { loadStoredZkSignature } from "@/lib/contracts/zk-signature"
 import {
   sendInclusionContractEmail,
 } from "@/lib/email/send-inclusion-contract"
@@ -250,12 +251,19 @@ export async function saveInclusionContract(input: SaveInput): Promise<Result> {
 
     const { data: existing, error: loadError } = await admin
       .from("inclusion_contracts")
-      .select("id, status, document_ref")
+      .select("id, status, document_ref, signer_name")
       .eq("id", input.id)
       .maybeSingle()
     if (loadError || !existing) return { ok: false, message: "Contract not found." }
     if (!contractIsEditable(String(existing.status))) {
       return { ok: false, message: "This contract is locked. Duplicate it if you need a new version." }
+    }
+    const [{ data: existingSignature }, zkSignature] = await Promise.all([
+      admin.from("inclusion_contract_signatures").select("id").eq("contract_id", input.id).maybeSingle(),
+      loadStoredZkSignature(String(existing.document_ref)),
+    ])
+    if (existing.signer_name || existingSignature || zkSignature.meta) {
+      return { ok: false, message: "This contract already has a signature. Duplicate it if you need a new version." }
     }
 
     let unsignedPath: string | null = null

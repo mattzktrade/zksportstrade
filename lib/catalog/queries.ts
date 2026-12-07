@@ -1,5 +1,6 @@
 import type { Package, Race } from "@/lib/types/catalog"
 import { bookableEventDateFrom } from "@/lib/catalog/bookable-events"
+import { isFormula1CatalogEvent } from "@/lib/catalog/event-categories"
 import { seasonFromRaceId } from "@/lib/catalog/season-rollover"
 import { pickFeaturedPackages, FEATURED_PACKAGE_IDS } from "@/lib/catalog/featured-packages"
 import {
@@ -148,7 +149,8 @@ async function fetchCatalogBuilt(
   }
 
   const visiblePackageRows = asRows<DbPackage>(allPackages).filter(isPortalVisiblePackage)
-  const built = buildCatalog(asRows<DbRace>(allRaces), visiblePackageRows, asRows<DbInventory>(inventory))
+  const portalRaces = asRows<DbRace>(allRaces).filter((row) => isFormula1CatalogEvent(row.category))
+  const built = buildCatalog(portalRaces, visiblePackageRows, asRows<DbInventory>(inventory))
   const packages = built.packages
   const packageMeta = visiblePackageRows.map((p) => ({
     id: p.id,
@@ -174,7 +176,8 @@ async function fetchHomeCatalog(
   if (!racesRes.data || !packagesRes.data) return null
 
   const visiblePackageRows = asRows<DbPackage>(packagesRes.data).filter(isPortalVisiblePackage)
-  const built = buildCatalog(asRows<DbRace>(racesRes.data), visiblePackageRows, [])
+  const portalRaces = asRows<DbRace>(racesRes.data).filter((row) => isFormula1CatalogEvent(row.category))
+  const built = buildCatalog(portalRaces, visiblePackageRows, [])
   const packageMeta = visiblePackageRows.map((p) => ({
     id: p.id,
     inventory_group_id: p.inventory_group_id,
@@ -291,6 +294,7 @@ export async function getRaceCatalog(
   if (raceError || !raceRow) return null
 
   const dbRace = raceRow as DbRace
+  if (!isFormula1CatalogEvent(dbRace.category)) return null
   const bookableFrom = bookableEventDateFrom()
   const season = dbRace.season ?? seasonFromRaceId(dbRace.id)
   if (season === 2026 && dbRace.event_date < bookableFrom) return null
@@ -322,6 +326,7 @@ export async function getRaceCatalog(
     agentProfileId,
     packageIds,
   )
+  if (packages.length === 0) return null
   const race = mapRaceRow(raceRow as DbRace, packages)
 
   return { race, packages }

@@ -1,0 +1,180 @@
+import assert from "node:assert/strict"
+import { existsSync } from "node:fs"
+import { readFileSync } from "node:fs"
+import { describe, it } from "node:test"
+import {
+  NEWSLETTER_ASSET,
+  applyMergeTags,
+  emptyNewsletterBody,
+  isTrackableHttpUrl,
+  renderNewsletterHtml,
+  withUtm,
+} from "../lib/crm/marketing-newsletter-html"
+import { emailFromUnsubscribeToken, marketingUnsubscribeToken } from "../lib/crm/marketing-unsubscribe"
+
+describe("newsletter render", () => {
+  it("renders the supplied ZK thank-you template with hosted assets", () => {
+    assert.equal(applyMergeTags("Hi {{first_name}}", { firstName: "Oliver Kent" }), "Hi Oliver")
+    for (const file of [
+      "public/images/newsletter/header.png",
+      "public/images/newsletter/hero.jpg",
+      "public/images/newsletter/feedback.png",
+      "public/images/newsletter/calendar.png",
+      "public/images/newsletter/flag.png",
+      "public/images/newsletter/mail.png",
+      "public/images/newsletter/web.png",
+      "public/images/newsletter/whatsapp.png",
+    ]) {
+      assert.equal(existsSync(file), true, `missing ${file}`)
+    }
+
+    const body = emptyNewsletterBody()
+    const rendered = renderNewsletterHtml({
+      body,
+      merge: { firstName: "Sam", event: "Abu Dhabi" },
+      origin: "https://zk-sports.trade",
+      token: "tok",
+      campaign: "ad-attended",
+      unsubscribeUrl: "https://zk-sports.trade/unsubscribe/marketing?t=x",
+    })
+
+    assert.match(rendered.html, /Hi Sam/)
+    assert.match(rendered.html, /Thank you for joining us at the Abu Dhabi Grand Prix/)
+    assert.match(rendered.html, /max-width:640px/)
+    assert.match(rendered.html, /border-bottom:4px solid #f50000/)
+    assert.match(rendered.html, /newsletter\/header\.png/)
+    assert.match(rendered.html, /newsletter\/hero\.jpg/)
+    assert.match(rendered.html, /newsletter\/feedback\.png/)
+    assert.match(rendered.html, /newsletter\/calendar\.png/)
+    assert.match(rendered.html, /newsletter\/flag\.png/)
+    assert.match(rendered.html, /YOUR FEEDBACK/)
+    assert.match(rendered.html, /ABU DHABI 2027/)
+    assert.match(rendered.html, /OTHER EVENTS/)
+    assert.match(rendered.html, /#ed0000/)
+    assert.match(rendered.html, /Reply to the team/)
+    assert.match(rendered.html, /mailto:sales@zk-sports\.com\?subject=/)
+    assert.match(rendered.html, /take care of the rest/)
+    assert.match(rendered.html, /logo-footer\.png/)
+    assert.match(rendered.html, /ZK Sports International FZ LLC/)
+    assert.match(rendered.html, /DQuarters DMC5/)
+    assert.match(rendered.html, /TRN 100373853900003/)
+    assert.match(rendered.html, /newsletter\/mail\.png/)
+    assert.match(rendered.html, /newsletter\/whatsapp\.png/)
+    assert.match(rendered.html, /\+971 55 808 9074/)
+    assert.match(rendered.html, /Unsubscribe/)
+    assert.match(rendered.html, /\/api\/marketing\/t\/o\/tok/)
+    assert.match(rendered.html, /@media only screen and \(max-width: 480px\)/)
+    assert.doesNotMatch(rendered.html, /Georgia|Times New Roman/)
+    assert.equal(NEWSLETTER_ASSET.hero.includes("/newsletter/hero.jpg"), true)
+  })
+
+  it("renders the enquired newsletter with editable title below the photo hero", () => {
+    const rendered = renderNewsletterHtml({
+      body: {
+        previewText: "Plan ahead for 2027",
+        blocks: [
+          {
+            type: "hero",
+            kicker: "Abu Dhabi 2027",
+            headline: "We'd love to welcome you next season",
+            imageUrl: NEWSLETTER_ASSET.heroEnquired,
+            titleBelow: true,
+          },
+          {
+            type: "body",
+            text: "Hi {{first_name}},\n\nThank you again for your interest in the Abu Dhabi Grand Prix this year.",
+          },
+          {
+            type: "features",
+            items: [
+              { icon: "feedback", title: "YOUR FEEDBACK", text: "Tell us what you thought." },
+              { icon: "calendar", title: "ABU DHABI 2027", text: "Early discounted rates." },
+              { icon: "flag", title: "OTHER EVENTS", text: "Another race or event." },
+            ],
+          },
+          {
+            type: "cta",
+            label: "Enquire for Abu Dhabi 2027 →",
+            href: "mailto:sales@zk-sports.com?subject=Abu%20Dhabi%202027%20enquiry",
+            note: "Whether it's Abu Dhabi again, another F1 race, or a different major event, just reply to this email and we'll take care of the rest.",
+          },
+        ],
+      },
+      merge: { firstName: "Sam" },
+      origin: "https://zk-sports.trade",
+      token: null,
+      campaign: "ad-enquired",
+      unsubscribeUrl: "https://zk-sports.trade/unsub",
+    })
+    assert.match(rendered.html, /hero-enquired\.jpg/)
+    assert.match(rendered.html, /We&#39;d love to welcome you next season|We'd love to welcome you next season/)
+    assert.match(rendered.html, /Thank you again for your interest/)
+    assert.match(rendered.html, /YOUR FEEDBACK/)
+    assert.match(rendered.html, /Enquire for Abu Dhabi 2027/)
+    assert.match(rendered.html, /take care of the rest/)
+  })
+
+  it("wraps http CTAs and leaves mailto alone", () => {
+    const rendered = renderNewsletterHtml({
+      body: {
+        blocks: [
+          { type: "cta", label: "Book", href: "https://zk-sports.com/abu-dhabi" },
+          { type: "cta", label: "Reply", href: "mailto:sales@zk-sports.com" },
+        ],
+      },
+      merge: {},
+      origin: "https://zk-sports.trade",
+      token: "tok",
+      campaign: "ad",
+      unsubscribeUrl: "https://zk-sports.trade/unsub",
+    })
+    assert.match(rendered.html, /\/api\/marketing\/t\/c\/tok\?u=/)
+    assert.match(rendered.html, /mailto:sales@zk-sports.com/)
+    assert.equal(isTrackableHttpUrl("mailto:sales@zk-sports.com"), false)
+    assert.match(withUtm("https://zk-sports.com/x", "ad"), /utm_campaign=ad/)
+  })
+})
+
+describe("abu dhabi drafts", () => {
+  it("seeds the designed thank-you, enquired, and season-finale copy with no invented price figures", () => {
+    const seeds = readFileSync("lib/crm/marketing-seeds.ts", "utf8")
+    assert.match(seeds, /Thank you for joining us/)
+    assert.match(seeds, /YOUR FEEDBACK/)
+    assert.match(seeds, /ABU DHABI 2027/)
+    assert.match(seeds, /OTHER EVENTS/)
+    assert.match(seeds, /early bird rates/)
+    assert.match(seeds, /Reply to the team/)
+    assert.match(seeds, /Thank you again for your interest/)
+    assert.match(seeds, /Enquire for Abu Dhabi 2027/)
+    assert.match(seeds, /early discounted rates/)
+    assert.match(seeds, /The Season Finale/)
+    assert.match(seeds, /We hope you enjoyed the season with us/)
+    assert.match(seeds, /taking enquiries for 2027/)
+    assert.match(seeds, /season-2026-booked/)
+    assert.match(seeds, /heroSeasonFinale|hero-season-finale/)
+    assert.match(seeds, /NEWSLETTER_ASSET/)
+    assert.match(seeds, /attended_commercial/)
+    assert.match(seeds, /enquired_missed/)
+    assert.doesNotMatch(seeds, /AED|USD|\$\d|%\s*off/i)
+  })
+})
+
+describe("send path", () => {
+  it("processes newsletters from the integration cron in the Dubai window", () => {
+    const cron = readFileSync("lib/integrations/run-integration-cron.ts", "utf8")
+    assert.match(cron, /processMarketingNewsletters/)
+    const process = readFileSync("lib/crm/marketing-newsletter-process.ts", "utf8")
+    assert.match(process, /isNewsletterSendWindow/)
+    assert.match(process, /ignoreWindow/)
+    const send = readFileSync("lib/email/send-marketing-newsletter.ts", "utf8")
+    assert.match(send, /List-Unsubscribe/)
+  })
+})
+
+describe("unsubscribe tokens", () => {
+  it("round-trips a contact email", () => {
+    const token = marketingUnsubscribeToken("Sam@Example.com")
+    assert.equal(emailFromUnsubscribeToken(token), "sam@example.com")
+    assert.equal(emailFromUnsubscribeToken("nope"), null)
+  })
+})

@@ -129,11 +129,19 @@ async function resolveAccountAndContact(
     (phone ? await findContactByPhone(admin, phone) : null)
 
   if (contact) {
-    const patch: Record<string, string> = {}
+    const patch: Record<string, string | boolean | null> = {}
     if (!contact.phone && phone) patch.phone = phone
     if (!contact.email && email) patch.email = email
+    if (payload.consent.marketingOptIn != null) patch.marketing_opt_in = payload.consent.marketingOptIn
     if (Object.keys(patch).length > 0) {
       await admin.from("crm_contacts").update(patch).eq("id", contact.id)
+    }
+    if (payload.consent.marketingOptIn === false && email) {
+      await admin.from("marketing_suppressions").upsert({
+        email: email.trim().toLowerCase(),
+        reason: "opt_out",
+        source: "ingest",
+      })
     }
     if (email || phone) {
       const { data: account } = await admin
@@ -204,11 +212,19 @@ async function resolveAccountAndContact(
       phone,
       is_primary: !count,
       active: true,
+      marketing_opt_in: payload.consent.marketingOptIn,
     })
     .select("id")
     .single()
   if (contactError || !createdContact) {
     throw new Error(contactError?.message || "Could not create CRM contact for marketing lead.")
+  }
+  if (payload.consent.marketingOptIn === false && email) {
+    await admin.from("marketing_suppressions").upsert({
+      email: email.trim().toLowerCase(),
+      reason: "opt_out",
+      source: "ingest",
+    })
   }
   return { accountId, contactId: String(createdContact.id) }
 }

@@ -5,7 +5,7 @@ export const CONTRACT_DOCUMENT_BUCKET = "inclusion-contracts"
 export async function uploadContractDocument(
   path: string,
   bytes: Uint8Array,
-  contentType: "application/pdf" | "image/png",
+  contentType: "application/pdf" | "image/png" | "application/json",
 ): Promise<void> {
   const admin = createAdminClient()
   if (!admin) throw new Error("Supabase service role is not configured.")
@@ -21,6 +21,14 @@ export async function downloadContractDocument(path: string): Promise<Uint8Array
   const { data, error } = await admin.storage.from(CONTRACT_DOCUMENT_BUCKET).download(path)
   if (error || !data) throw new Error(error?.message ?? "Document not found.")
   return new Uint8Array(await data.arrayBuffer())
+}
+
+export async function tryDownloadContractDocument(path: string): Promise<Uint8Array | null> {
+  try {
+    return await downloadContractDocument(path)
+  } catch {
+    return null
+  }
 }
 
 export async function createContractDocumentUrl(path: string, expiresIn = 300): Promise<string> {

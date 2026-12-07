@@ -73,6 +73,7 @@ export async function saveMarketingOutreachSequence(input: {
   }
 
   revalidatePath("/admin/templates")
+  revalidatePath("/admin/marketing/follow-up")
   revalidatePath("/admin/enquiries")
   return { ok: true, message: "Follow-up templates saved." }
 }

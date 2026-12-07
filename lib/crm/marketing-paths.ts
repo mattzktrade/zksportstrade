@@ -1,0 +1,5 @@
+export const MARKETING_CALENDAR_HREF = "/admin/marketing/calendar"
+export const CAMPAIGNS_HREF = "/admin/marketing/campaigns"
+export const MARKETING_AUDIENCES_HREF = "/admin/marketing/audiences"
+export const MARKETING_NEWSLETTERS_HREF = "/admin/marketing/newsletters"
+export const MARKETING_FOLLOW_UP_HREF = "/admin/marketing/follow-up"

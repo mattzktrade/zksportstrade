@@ -196,6 +196,7 @@ export function mapRaceRow(r: DbRace, packages: Package[]): Race {
     packagesAvailable: racePackages.length,
     lowestPrice,
     season: r.season,
+    category: r.category ?? null,
   }
 }
 

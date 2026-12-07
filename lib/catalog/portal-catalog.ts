@@ -1,5 +1,6 @@
 import type { Package, Race } from "@/lib/types/catalog"
 import { bookableEventDateFrom } from "@/lib/catalog/bookable-events"
+import { isFormula1CatalogEvent } from "@/lib/catalog/event-categories"
 import { seasonFromRaceId } from "@/lib/catalog/season-rollover"
 
 export const PORTAL_CATALOG_SEASONS = [2026, 2027] as const
@@ -45,6 +46,8 @@ export function buildPortalSeasonSlices(
     const seasonRaces = allRaces
       .filter((r) => (r.season ?? seasonFromRaceId(r.id)) === year)
       .filter((r) => (year === 2027 ? true : r.date >= bookableFrom))
+      .filter((r) => isFormula1CatalogEvent(r.category))
+      .filter((r) => allPackages.some((pkg) => pkg.raceId === r.id))
       .sort((a, b) => a.date.localeCompare(b.date))
 
     const raceIds = new Set(seasonRaces.map((r) => r.id))

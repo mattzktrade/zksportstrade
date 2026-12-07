@@ -39,7 +39,8 @@ export function isPublicApiPath(path: string): boolean {
     path.startsWith("/api/booking-forms/") ||
     path.startsWith("/api/contracts/") ||
     path.startsWith("/api/guest-details/") ||
-    path.startsWith("/api/tickets/")
+    path.startsWith("/api/tickets/") ||
+    path.startsWith("/api/marketing/")
   )
 }
 
@@ -48,8 +49,13 @@ export function isSessionlessApiPath(path: string): boolean {
     isMcpPath(path) ||
     path.startsWith("/api/cron/") ||
     path.startsWith("/api/webhooks/") ||
-    path.startsWith("/api/adgp/")
+    path.startsWith("/api/adgp/") ||
+    path.startsWith("/api/marketing/")
   )
+}
+
+export function isPublicUnsubscribePath(path: string): boolean {
+  return path === "/unsubscribe" || path.startsWith("/unsubscribe/")
 }
 
 export function isPublicBookingSignerPath(path: string): boolean {
@@ -92,6 +98,7 @@ export function isPublicPath(path: string): boolean {
     isPublicBookingSignerPath(path) ||
     isPublicGuestDetailsPath(path) ||
     isPublicTicketPath(path) ||
+    isPublicUnsubscribePath(path) ||
     isPublicApiPath(path)
   )
 }

@@ -5,7 +5,7 @@ import { enquiryCrmStageFromDeal } from "@/lib/crm/deal-pipeline"
 import { inboxWaitState } from "@/lib/assistant/inbox"
 
 export const UNMATCHED_CAMPAIGN_ID = "unmatched"
-export const CAMPAIGNS_HREF = "/admin/marketing"
+export { CAMPAIGNS_HREF } from "@/lib/crm/marketing-paths"
 
 const BOOKING_FORM_STAGES = new Set([
   "awaiting_booking_form_send",

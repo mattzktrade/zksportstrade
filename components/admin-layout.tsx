@@ -93,7 +93,7 @@ const navigation: NavItem[] = [
       { name: "Deals", href: "/admin/deals", icon: BriefcaseBusiness },
       { name: "Contracts", href: "/admin/contracts", icon: FilePenLine },
       { name: "Sales tracker", href: "/admin/sales-tracker", icon: TrendingUp },
-      { name: "Templates", href: "/admin/templates", icon: Mail },
+      { name: "Templates", href: "/admin/templates", icon: Mail, hidden: true },
       // Hidden from the sidebar; page still lives at /admin/imports. Set hidden: false to bring it back.
       { name: "CRM imports", href: "/admin/imports", icon: FileText, hidden: true },
     ],
@@ -101,7 +101,17 @@ const navigation: NavItem[] = [
   { name: "Operations", href: "/admin/operations", icon: Wrench },
   { name: "Check-in", href: "/admin/check-in", icon: QrCode },
   { name: "Finance", href: "/admin/finance", icon: CircleDollarSign },
-  { name: "Marketing", href: "/admin/marketing", icon: Megaphone },
+  {
+    name: "Marketing",
+    icon: Megaphone,
+    children: [
+      { name: "Calendar", href: "/admin/marketing/calendar", icon: CalendarDays },
+      { name: "Campaigns", href: "/admin/marketing/campaigns", icon: TrendingUp },
+      { name: "Audiences", href: "/admin/marketing/audiences", icon: Users },
+      { name: "Newsletters", href: "/admin/marketing/newsletters", icon: Mail },
+      { name: "Lead follow-up", href: "/admin/marketing/follow-up", icon: MessagesSquare },
+    ],
+  },
   { name: "Help", href: "/admin/help", icon: CircleHelp },
   {
     name: "Settings",
@@ -121,8 +131,13 @@ const JUMP_KEYWORDS: Record<string, string> = {
   "/admin/contracts": "contracts inclusion booking form signature sign agreement client",
   "/admin/sales-tracker": "sales tracker revenue demand conversion event product stock planning",
   "/admin/templates": "templates email whatsapp marketing follow-up sequence messages",
+  "/admin/marketing/follow-up": "templates email whatsapp marketing follow-up sequence messages",
   "/admin/catalog/events": "races calendar",
   "/admin/marketing": "marketing campaigns meta ads leads results analytics responses abu dhabi mexico",
+  "/admin/marketing/calendar": "marketing calendar newsletter plan season races send",
+  "/admin/marketing/campaigns": "marketing campaigns meta ads leads results analytics responses abu dhabi mexico",
+  "/admin/marketing/audiences": "marketing audiences segments groups newsletter list",
+  "/admin/marketing/newsletters": "marketing newsletters email send draft campaign",
   "/admin/orders": "bookings invoices portal",
   "/admin/finance": "invoices payments xero",
   "/admin/check-in": "check-in scan qr door tickets arrived guest list",
@@ -159,7 +174,7 @@ function adminPageTitle(pathname: string): string {
   if (pathname.startsWith("/admin/contracts")) return "Contracts"
   if (pathname.startsWith("/admin/leads") || pathname.startsWith("/admin/clients")) return "Accounts"
   if (pathname.startsWith("/admin/sales-tracker")) return "Sales tracker"
-  if (pathname.startsWith("/admin/templates")) return "Templates"
+  if (pathname.startsWith("/admin/templates") || pathname.startsWith("/admin/marketing/follow-up")) return "Lead follow-up"
   if (pathname.startsWith("/admin/imports")) return "CRM imports"
   if (pathname.startsWith("/admin/catalog/events")) return "Events"
   if (pathname.startsWith("/admin/catalog")) return "Inventory"
@@ -339,6 +354,7 @@ export function AdminLayout({
       pathname.startsWith("/admin/sales-tracker") ||
       pathname.startsWith("/admin/templates") ||
       pathname.startsWith("/admin/imports"),
+    Marketing: pathname.startsWith("/admin/marketing"),
   })
 
   useEffect(() => {

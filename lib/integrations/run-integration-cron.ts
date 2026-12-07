@@ -6,6 +6,7 @@ import { processNativeBookingForms } from "@/lib/integrations/process-native-boo
 import { processInstallmentInvoiceCreates } from "@/lib/integrations/process-installment-invoices"
 import { processNativeInvoiceReminders } from "@/lib/integrations/process-native-invoice-reminders"
 import { processMarketingOutreach } from "@/lib/integrations/marketing-leads/outreach-process"
+import { processMarketingNewsletters } from "@/lib/crm/marketing-newsletter-process"
 import { processDecidingFollowUps } from "@/lib/integrations/marketing-leads/follow-up-process"
 import { processSalesDigest } from "@/lib/crm/sales-digest-process"
 import { processAssistantInbox } from "@/lib/assistant/process"
@@ -36,6 +37,7 @@ export type IntegrationCronResult = {
   staleOpenOpportunities: null
   linkedInventoryHeal: { groups: number; packagesFixed: number } | null
   marketingOutreach: Awaited<ReturnType<typeof processMarketingOutreach>>
+  marketingNewsletters: Awaited<ReturnType<typeof processMarketingNewsletters>>
   decidingFollowUps: Awaited<ReturnType<typeof processDecidingFollowUps>>
   salesDigest: Awaited<ReturnType<typeof processSalesDigest>>
   expiredEnquiries: Awaited<ReturnType<typeof expirePastEventEnquiries>>
@@ -93,6 +95,24 @@ export async function runIntegrationCronJob(): Promise<IntegrationCronResult> {
     }
   }
 
+  let marketingNewsletters: Awaited<ReturnType<typeof processMarketingNewsletters>> = {
+    processed: 0,
+    sent: 0,
+    skipped: 0,
+    failed: 0,
+  }
+  try {
+    marketingNewsletters = await processMarketingNewsletters()
+  } catch (error) {
+    marketingNewsletters = {
+      processed: 0,
+      sent: 0,
+      skipped: 0,
+      failed: 1,
+      message: error instanceof Error ? error.message : "Marketing newsletters failed.",
+    }
+  }
+
   let decidingFollowUps: Awaited<ReturnType<typeof processDecidingFollowUps>> = {
     moved: 0,
     reminded: 0,
@@ -145,6 +165,7 @@ export async function runIntegrationCronJob(): Promise<IntegrationCronResult> {
     linkedInventoryHeal: null,
     ...result,
     marketingOutreach,
+    marketingNewsletters,
     decidingFollowUps,
     salesDigest,
     expiredEnquiries,

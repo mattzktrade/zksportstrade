@@ -64,6 +64,8 @@ export interface Race {
   lowestPrice: number
   /** Calendar year from catalog (e.g. 2026, 2027). */
   season?: number
+  /** Sport. Blank or formula_1 is the trade portal; enquiry sports stay off it. */
+  category?: string | null
 }
 
 export interface Booking {
