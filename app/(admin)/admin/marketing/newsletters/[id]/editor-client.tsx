@@ -402,8 +402,8 @@ export function NewsletterEditorClient({
           {previewOrigin ? (
             <iframe
               title="Preview"
-              className={cn("mx-auto", dark ? "bg-[#080808]" : "bg-white")}
-              style={{ width: mobile ? 360 : 640, height: dark ? 980 : 720, border: 0 }}
+              className={cn("mx-auto", dark ? "bg-[#eeeeee]" : "bg-white")}
+              style={{ width: mobile ? 360 : dark ? 720 : 640, height: dark ? 980 : 720, border: 0 }}
               srcDoc={previewHtml}
             />
           ) : (

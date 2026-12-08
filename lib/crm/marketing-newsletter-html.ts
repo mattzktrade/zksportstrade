@@ -368,13 +368,13 @@ function renderDarkNewsletterHtml(input: {
   }
 </style>
 </head>
-<body style="margin:0;padding:0;background-color:#080808;font-family:Arial,Helvetica,sans-serif;">
-<div style="display:none;font-size:1px;line-height:1px;color:#080808;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">
+<body style="margin:0;padding:0;background-color:#eeeeee;font-family:Arial,Helvetica,sans-serif;">
+<div style="display:none;font-size:1px;line-height:1px;color:#eeeeee;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">
   ${escapeHtml(preview)}
 </div>
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#080808">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#eeeeee">
 <tr>
-<td align="center">
+<td align="center" bgcolor="#eeeeee" style="background-color:#eeeeee;">
 <!--[if mso]>
 <table role="presentation" width="640" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td>
 <![endif]-->
