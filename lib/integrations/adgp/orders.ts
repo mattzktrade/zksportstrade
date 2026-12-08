@@ -386,7 +386,7 @@ async function placeWebsiteOrderInApp(input: {
         email,
         phone,
         source: "website",
-        lifecycle: "client",
+        lifecycle: "lead",
         lead_stage: "talking",
         active: true,
       })
@@ -400,7 +400,6 @@ async function placeWebsiteOrderInApp(input: {
     await admin
       .from("crm_accounts")
       .update({
-        lifecycle: "client",
         email,
         phone,
         updated_at: paidAt,

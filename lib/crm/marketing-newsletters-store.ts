@@ -1,7 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin"
 import { emptyNewsletterBody, type NewsletterBody } from "@/lib/crm/marketing-newsletter-html"
 import { resolveAudienceMembers } from "@/lib/crm/marketing-audiences-store"
-import type { MarketingAudienceFilter } from "@/lib/crm/marketing-audience"
+import { isCurrentlySendable, type MarketingAudienceFilter } from "@/lib/crm/marketing-audience"
 
 export type MarketingNewsletterListRow = {
   id: string
@@ -127,13 +127,19 @@ export async function getMarketingNewsletter(id: string): Promise<MarketingNewsl
       .eq("id", data.audience_id)
       .maybeSingle()
     if (audience) {
-      const members = await resolveAudienceMembers((audience.filter ?? {}) as MarketingAudienceFilter, {
-        audienceId: String(data.audience_id),
-        frozen: Boolean(audience.frozen),
-      })
-      audienceCount = members.length
-      if (sampleNames.length === 0) {
-        sampleNames = members.slice(0, 8).map((row) => row.name || row.email || "contact")
+      try {
+        const members = (
+          await resolveAudienceMembers((audience.filter ?? {}) as MarketingAudienceFilter, {
+            audienceId: String(data.audience_id),
+            frozen: Boolean(audience.frozen),
+          })
+        ).filter(isCurrentlySendable)
+        audienceCount = members.length
+        if (sampleNames.length === 0) {
+          sampleNames = members.slice(0, 8).map((row) => row.name || row.email || "contact")
+        }
+      } catch (error) {
+        console.warn("[marketing] audience count unavailable:", error instanceof Error ? error.message : error)
       }
     }
   }
@@ -166,9 +172,13 @@ export async function listRacesForMarketing(): Promise<Array<{ id: string; label
   const admin = createAdminClient()
   if (!admin) return []
   const { data } = await admin.from("races").select("id, name, event_date, season").order("event_date")
-  return (data ?? []).map((row) => ({
-    id: String(row.id),
-    label: String(row.name ?? row.id),
-    eventDate: row.event_date ? String(row.event_date) : null,
-  }))
+  return (data ?? []).map((row) => {
+    const name = String(row.name ?? row.id)
+    const season = row.season ? String(row.season) : ""
+    return {
+      id: String(row.id),
+      label: season && !name.includes(season) ? `${name} ${season}` : name,
+      eventDate: row.event_date ? String(row.event_date) : null,
+    }
+  })
 }

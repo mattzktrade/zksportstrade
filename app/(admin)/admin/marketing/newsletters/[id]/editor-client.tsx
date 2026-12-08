@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState, useTransition } from "react"
+import { useEffect, useMemo, useRef, useState, useTransition } from "react"
 import { toast } from "sonner"
 import {
   saveMarketingNewsletter,
@@ -10,6 +10,7 @@ import {
 } from "@/app/(admin)/admin/marketing/actions"
 import {
   NEWSLETTER_ASSET,
+  isDarkNewsletter,
   renderNewsletterHtml,
   type NewsletterBody,
 } from "@/lib/crm/marketing-newsletter-html"
@@ -36,9 +37,101 @@ export function NewsletterEditorClient({
   // Preview HTML must be built on the client only — SSR uses a different origin and
   // srcDoc iframes cannot load relative images without a matching base href.
   const [previewOrigin, setPreviewOrigin] = useState<string | null>(null)
+  const [saveState, setSaveState] = useState<"saved" | "saving" | "unsaved">("saved")
+  const draftRef = useRef({ name, subject, previewText, audienceId, body })
+  draftRef.current = { name, subject, previewText, audienceId, body }
+  const lastSavedRef = useRef(
+    JSON.stringify({
+      name: newsletter.name,
+      subject: newsletter.subject,
+      previewText: newsletter.previewText,
+      audienceId: newsletter.audienceId ?? "",
+      body: newsletter.body,
+    }),
+  )
+  const skipFirstSave = useRef(true)
 
   useEffect(() => {
     setPreviewOrigin(window.location.origin)
+  }, [])
+
+  function draftSnapshot() {
+    const draft = draftRef.current
+    return JSON.stringify({
+      name: draft.name,
+      subject: draft.subject,
+      previewText: draft.previewText,
+      audienceId: draft.audienceId,
+      body: draft.body,
+    })
+  }
+
+  async function persistDraft(quiet: boolean) {
+    const snap = draftSnapshot()
+    if (snap === lastSavedRef.current) {
+      setSaveState("saved")
+      return { ok: true, message: "Draft saved." }
+    }
+    setSaveState("saving")
+    const draft = draftRef.current
+    const result = await saveMarketingNewsletter({
+      id: newsletter.id,
+      name: draft.name,
+      subject: draft.subject,
+      previewText: draft.previewText,
+      audienceId: draft.audienceId || null,
+      body: draft.body,
+      quiet,
+    })
+    if (result.ok) {
+      lastSavedRef.current = snap
+      setSaveState(draftSnapshot() === snap ? "saved" : "unsaved")
+    } else {
+      setSaveState("unsaved")
+    }
+    return result
+  }
+
+  useEffect(() => {
+    if (skipFirstSave.current) {
+      skipFirstSave.current = false
+      return
+    }
+    if (draftSnapshot() === lastSavedRef.current) {
+      setSaveState("saved")
+      return
+    }
+    setSaveState("unsaved")
+    const timer = window.setTimeout(() => {
+      void persistDraft(true).then((result) => {
+        if (!result.ok) toast.error(result.message)
+      })
+    }, 700)
+    return () => window.clearTimeout(timer)
+  }, [name, subject, previewText, audienceId, body, newsletter.id])
+
+  useEffect(() => {
+    const flush = () => {
+      if (draftSnapshot() === lastSavedRef.current) return
+      void persistDraft(true)
+    }
+    const onLeave = (event: BeforeUnloadEvent) => {
+      if (draftSnapshot() === lastSavedRef.current) return
+      flush()
+      event.preventDefault()
+      event.returnValue = ""
+    }
+    const onHide = () => {
+      if (document.visibilityState === "hidden") flush()
+    }
+    window.addEventListener("beforeunload", onLeave)
+    window.addEventListener("pagehide", flush)
+    document.addEventListener("visibilitychange", onHide)
+    return () => {
+      window.removeEventListener("beforeunload", onLeave)
+      window.removeEventListener("pagehide", flush)
+      document.removeEventListener("visibilitychange", onHide)
+    }
   }, [])
 
   const previewHtml = useMemo(() => {
@@ -64,6 +157,7 @@ export function NewsletterEditorClient({
   const offer = body.blocks.find((block) => block.type === "offer")
   const events = body.blocks.find((block) => block.type === "events")
   const extraEvents = events && events.type === "events" ? events.items : []
+  const dark = isDarkNewsletter(body)
 
   function patch<T extends NewsletterBody["blocks"][number]["type"]>(type: T, next: Partial<Extract<NewsletterBody["blocks"][number], { type: T }>>) {
     setBody((current) => ({
@@ -98,54 +192,67 @@ export function NewsletterEditorClient({
             ))}
           </select>
         </label>
-        <label className="block text-[11px] text-muted-foreground">
-          Kicker
-          <input
-            value={hero && hero.type === "hero" ? hero.kicker ?? "" : ""}
-            onChange={(event) => {
-              const next: { kicker: string; titleBelow: true; imageUrl?: string } = {
-                kicker: event.target.value,
-                titleBelow: true,
-              }
-              // Thank-you hero.jpg has the headline baked into the artwork — swap to a photo-only hero so edits show.
-              const currentUrl = hero && hero.type === "hero" ? hero.imageUrl ?? "" : ""
-              if (/\/newsletter\/hero\.jpg(?:\?|$)/i.test(currentUrl) && !/hero-enquired/i.test(currentUrl)) {
-                next.imageUrl = NEWSLETTER_ASSET.heroEnquired
-              }
-              patch("hero", next)
-            }}
-            className="mt-1 h-8 w-full rounded-md border px-2 text-[12px]"
-            placeholder="Abu Dhabi Grand Prix 2027"
-          />
-        </label>
-        <label className="block text-[11px] text-muted-foreground">
-          Headline
-          <input
-            value={hero && hero.type === "hero" ? hero.headline : ""}
-            onChange={(event) => {
-              const next: { headline: string; titleBelow: true; imageUrl?: string } = {
-                headline: event.target.value,
-                titleBelow: true,
-              }
-              const currentUrl = hero && hero.type === "hero" ? hero.imageUrl ?? "" : ""
-              if (/\/newsletter\/hero\.jpg(?:\?|$)/i.test(currentUrl) && !/hero-enquired/i.test(currentUrl)) {
-                next.imageUrl = NEWSLETTER_ASSET.heroEnquired
-              }
-              patch("hero", next)
-            }}
-            className="mt-1 h-8 w-full rounded-md border px-2 text-[12px]"
-          />
-        </label>
-        {hero && hero.type === "hero" && !hero.titleBelow && /\/newsletter\/hero\.jpg(?:\?|$)/i.test(hero.imageUrl ?? "") ? (
-          <p className="text-[11px] text-amber-700">
-            This hero image has the headline baked in. Edit the headline to switch to a photo hero so your text shows in the preview.
+        {dark ? (
+          <p className="text-[11px] text-muted-foreground">
+            Option B layout — headline and kicker are in the hero image. Edit the body and button below.
           </p>
-        ) : null}
+        ) : (
+          <>
+            <label className="block text-[11px] text-muted-foreground">
+              Kicker
+              <input
+                value={hero && hero.type === "hero" ? hero.kicker ?? "" : ""}
+                onChange={(event) => {
+                  const next: { kicker: string; titleBelow: true; imageUrl?: string } = {
+                    kicker: event.target.value,
+                    titleBelow: true,
+                  }
+                  // Thank-you hero.jpg has the headline baked into the artwork — swap to a photo-only hero so edits show.
+                  const currentUrl = hero && hero.type === "hero" ? hero.imageUrl ?? "" : ""
+                  if (/\/newsletter\/hero\.jpg(?:\?|$)/i.test(currentUrl) && !/hero-enquired/i.test(currentUrl)) {
+                    next.imageUrl = NEWSLETTER_ASSET.heroEnquired
+                  }
+                  patch("hero", next)
+                }}
+                className="mt-1 h-8 w-full rounded-md border px-2 text-[12px]"
+                placeholder="Abu Dhabi Grand Prix 2027"
+              />
+            </label>
+            <label className="block text-[11px] text-muted-foreground">
+              Headline
+              <input
+                value={hero && hero.type === "hero" ? hero.headline : ""}
+                onChange={(event) => {
+                  const next: { headline: string; titleBelow: true; imageUrl?: string } = {
+                    headline: event.target.value,
+                    titleBelow: true,
+                  }
+                  const currentUrl = hero && hero.type === "hero" ? hero.imageUrl ?? "" : ""
+                  if (/\/newsletter\/hero\.jpg(?:\?|$)/i.test(currentUrl) && !/hero-enquired/i.test(currentUrl)) {
+                    next.imageUrl = NEWSLETTER_ASSET.heroEnquired
+                  }
+                  patch("hero", next)
+                }}
+                className="mt-1 h-8 w-full rounded-md border px-2 text-[12px]"
+              />
+            </label>
+            {hero && hero.type === "hero" && !hero.titleBelow && /\/newsletter\/hero\.jpg(?:\?|$)/i.test(hero.imageUrl ?? "") ? (
+              <p className="text-[11px] text-amber-700">
+                This hero image has the headline baked in. Edit the headline to switch to a photo hero so your text shows in the preview.
+              </p>
+            ) : null}
+          </>
+        )}
         <label className="block text-[11px] text-muted-foreground">
           Hero image URL
           <input
             value={hero && hero.type === "hero" ? hero.imageUrl ?? "" : ""}
             onChange={(event) => patch("hero", { imageUrl: event.target.value })}
+            onBlur={() => {
+              void persistDraft(true).then((result) => {
+                if (!result.ok) toast.error(result.message)
+              })
+            }}
             className="mt-1 h-8 w-full rounded-md border px-2 text-[12px]"
             placeholder="Catalog photo URL"
           />
@@ -176,27 +283,33 @@ export function NewsletterEditorClient({
             placeholder="mailto:sales@zk-sports.com"
           />
         </label>
-        <label className="block text-[11px] text-muted-foreground">
-          Button note (italic line under CTA)
-          <textarea
-            value={cta && cta.type === "cta" ? cta.note ?? "" : ""}
-            onChange={(event) => patch("cta", { note: event.target.value })}
-            rows={2}
-            className="mt-1 w-full rounded-md border px-2 py-1.5 text-[12px]"
-            placeholder="Whether it's Abu Dhabi again…"
-          />
-        </label>
-        <label className="block text-[11px] text-muted-foreground">
-          Early-bird / offer (leave blank to omit)
-          <textarea
-            value={offer && offer.type === "offer" ? offer.text : ""}
-            onChange={(event) => patch("offer", { text: event.target.value })}
-            rows={3}
-            className="mt-1 w-full rounded-md border px-2 py-1.5 text-[12px]"
-          />
-        </label>
-        <p className="text-[11px] font-medium text-foreground">Other catalog events (optional)</p>
-        {[0, 1].map((index) => {
+        {dark ? null : (
+          <>
+            <label className="block text-[11px] text-muted-foreground">
+              Button note (italic line under CTA)
+              <textarea
+                value={cta && cta.type === "cta" ? cta.note ?? "" : ""}
+                onChange={(event) => patch("cta", { note: event.target.value })}
+                rows={2}
+                className="mt-1 w-full rounded-md border px-2 py-1.5 text-[12px]"
+                placeholder="Whether it's Abu Dhabi again…"
+              />
+            </label>
+            <label className="block text-[11px] text-muted-foreground">
+              Early-bird / offer (leave blank to omit)
+              <textarea
+                value={offer && offer.type === "offer" ? offer.text : ""}
+                onChange={(event) => patch("offer", { text: event.target.value })}
+                rows={3}
+                className="mt-1 w-full rounded-md border px-2 py-1.5 text-[12px]"
+              />
+            </label>
+            <p className="text-[11px] font-medium text-foreground">Other catalog events (optional)</p>
+          </>
+        )}
+        {dark
+          ? null
+          : [0, 1].map((index) => {
           const item = extraEvents[index] ?? { name: "", dates: "", href: "" }
           return (
             <div key={index} className="grid gap-2 sm:grid-cols-3">
@@ -255,21 +368,14 @@ export function NewsletterEditorClient({
           )
         })}
         <p className="text-[11px] text-muted-foreground">Placeholders: {"{{first_name}} {{event}} {{package}}"}</p>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             disabled={pending}
             className="h-9 rounded-md border px-3 text-[12px] font-semibold"
             onClick={() =>
               start(async () => {
-                const result = await saveMarketingNewsletter({
-                  id: newsletter.id,
-                  name,
-                  subject,
-                  previewText,
-                  audienceId: audienceId || null,
-                  body,
-                })
+                const result = await persistDraft(false)
                 result.ok ? toast.success(result.message) : toast.error(result.message)
               })
             }
@@ -282,14 +388,7 @@ export function NewsletterEditorClient({
             className="h-9 rounded-md border px-3 text-[12px] font-semibold"
             onClick={() =>
               start(async () => {
-                const saved = await saveMarketingNewsletter({
-                  id: newsletter.id,
-                  name,
-                  subject,
-                  previewText,
-                  audienceId: audienceId || null,
-                  body,
-                })
+                const saved = await persistDraft(false)
                 if (!saved.ok) {
                   toast.error(saved.message)
                   return
@@ -301,6 +400,9 @@ export function NewsletterEditorClient({
           >
             Send test to me
           </button>
+          <span className="text-[11px] text-muted-foreground">
+            {saveState === "saving" ? "Saving…" : saveState === "unsaved" ? "Unsaved" : "Saved"}
+          </span>
         </div>
       </div>
 
@@ -317,8 +419,8 @@ export function NewsletterEditorClient({
           {previewOrigin ? (
             <iframe
               title="Preview"
-              className="mx-auto bg-white"
-              style={{ width: mobile ? 360 : 640, height: 720, border: 0 }}
+              className={cn("mx-auto", dark ? "bg-[#080808]" : "bg-white")}
+              style={{ width: mobile ? 360 : 640, height: dark ? 980 : 720, border: 0 }}
               srcDoc={previewHtml}
             />
           ) : (
@@ -381,14 +483,7 @@ export function NewsletterEditorClient({
                 className="h-9 rounded-md bg-primary px-3 text-[12px] font-semibold text-white"
                 onClick={() =>
                   start(async () => {
-                    await saveMarketingNewsletter({
-                      id: newsletter.id,
-                      name,
-                      subject,
-                      previewText,
-                      audienceId: audienceId || null,
-                      body,
-                    })
+                    await persistDraft(false)
                     const result = await sendMarketingNewsletterNow({
                       newsletterId: newsletter.id,
                       ignoreFrequencyCap: ignoreCap,

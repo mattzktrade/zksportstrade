@@ -17,6 +17,7 @@ import {
   mergeCrmContacts,
   updateCrmAccountDetails,
   updateCrmAccountInterests,
+  resetCrmAccountLifecycleToAutomatic,
   updateCrmAccountLifecycle,
   updateCrmAccountLeadStage,
   updateSupplierDetails,
@@ -90,13 +91,27 @@ export function AccountLifecycleControls({
   accountId,
   lifecycle,
   leadStage,
+  lifecycleManual = false,
 }: {
   accountId: string
   lifecycle: AccountLifecycle
   leadStage: AccountLeadStage
+  lifecycleManual?: boolean
 }) {
   const router = useRouter()
   const [pending, start] = useTransition()
+
+  function returnToAutomatic() {
+    start(async () => {
+      const res = await resetCrmAccountLifecycleToAutomatic({ accountId })
+      if (!res.ok) {
+        toast.error(res.message)
+        return
+      }
+      toast.success(res.message)
+      router.refresh()
+    })
+  }
 
   function setLifecycle(next: AccountLifecycle) {
     start(async () => {
@@ -150,6 +165,24 @@ export function AccountLifecycleControls({
       >
         {lifecycle === "lead" ? "Mark as client" : "Move back to leads"}
       </button>
+      {lifecycleManual ? (
+        <span className="flex items-center gap-1.5">
+          <span
+            className="rounded-md bg-amber-50 px-2 py-1 text-[9px] font-semibold text-amber-800"
+            title="Staff set this by hand. Bookings will not change it until you return it to automatic."
+          >
+            Set manually
+          </span>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={returnToAutomatic}
+            className="text-[9px] font-medium text-primary underline-offset-2 hover:underline disabled:opacity-50"
+          >
+            Return to automatic
+          </button>
+        </span>
+      ) : null}
     </div>
   )
 }

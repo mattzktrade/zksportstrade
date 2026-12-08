@@ -179,6 +179,7 @@ export function CrmEntityProfileView({
                   accountId={account.id}
                   lifecycle={account.lifecycle}
                   leadStage={account.leadStage}
+                  lifecycleManual={account.lifecycleManual}
                 />
               </>
             ) : null}

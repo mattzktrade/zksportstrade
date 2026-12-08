@@ -1,7 +1,8 @@
 import { createAdminClient } from "@/lib/supabase/admin"
+import { fetchAllRows } from "@/lib/supabase/fetch-all-rows"
 import { getServerSiteOrigin } from "@/lib/auth/site-origin"
 import { applyMergeTags, renderNewsletterHtml, type NewsletterBody } from "@/lib/crm/marketing-newsletter-html"
-import { firstNameFrom, isCurrentlySendable, type MarketingAudienceMember } from "@/lib/crm/marketing-audience"
+import { firstNameFrom, sendBlockReason, type MarketingAudienceMember } from "@/lib/crm/marketing-audience"
 import { isNewsletterSendWindow } from "@/lib/crm/marketing-calendar"
 import { marketingUnsubscribeToken, normalizeMarketingEmail } from "@/lib/crm/marketing-unsubscribe"
 import { resolveAudienceMembers } from "@/lib/crm/marketing-audiences-store"
@@ -13,12 +14,17 @@ const BATCH = 15
 type Admin = NonNullable<ReturnType<typeof createAdminClient>>
 
 async function recentlyEmailed(admin: Admin, sinceIso: string): Promise<Set<string>> {
-  const { data } = await admin
-    .from("marketing_newsletter_recipients")
-    .select("email")
-    .eq("status", "sent")
-    .gte("sent_at", sinceIso)
-  return new Set((data ?? []).map((row) => normalizeMarketingEmail(row.email)).filter(Boolean))
+  const { data, error } = await fetchAllRows<{ email: string }>((from, to) =>
+    admin
+      .from("marketing_newsletter_recipients")
+      .select("email")
+      .eq("status", "sent")
+      .gte("sent_at", sinceIso)
+      .order("id")
+      .range(from, to),
+  )
+  if (error) throw new Error(`Recent sends could not be loaded: ${error.message}`)
+  return new Set(data.map((row) => normalizeMarketingEmail(row.email)).filter(Boolean))
 }
 
 export async function enqueueNewsletterRecipients(input: {
@@ -30,11 +36,16 @@ export async function enqueueNewsletterRecipients(input: {
   if (!admin) return { queued: 0, skipped: 0 }
   const since = new Date(Date.now() - FREQUENCY_CAP_DAYS * 86_400_000).toISOString()
   const recent = input.ignoreFrequencyCap ? new Set<string>() : await recentlyEmailed(admin, since)
-  const { data: existing } = await admin
-    .from("marketing_newsletter_recipients")
-    .select("email")
-    .eq("newsletter_id", input.newsletterId)
-  const already = new Set((existing ?? []).map((row) => normalizeMarketingEmail(row.email)))
+  const { data: existing, error: existingError } = await fetchAllRows<{ email: string }>((from, to) =>
+    admin
+      .from("marketing_newsletter_recipients")
+      .select("email")
+      .eq("newsletter_id", input.newsletterId)
+      .order("id")
+      .range(from, to),
+  )
+  if (existingError) throw new Error(`Existing recipients could not be loaded: ${existingError.message}`)
+  const already = new Set(existing.map((row) => normalizeMarketingEmail(row.email)))
   let queued = 0
   let skipped = 0
   const rows: Array<Record<string, unknown>> = []
@@ -46,14 +57,15 @@ export async function enqueueNewsletterRecipients(input: {
     }
     if (already.has(email)) continue
     already.add(email)
-    if (!isCurrentlySendable(member)) {
+    const blocked = sendBlockReason(member)
+    if (blocked) {
       rows.push({
         newsletter_id: input.newsletterId,
         contact_id: member.contactId,
         account_id: member.accountId,
         email,
         status: "skipped",
-        skip_reason: "suppressed",
+        skip_reason: blocked === "In an active outreach sequence" ? "active_sequence" : "suppressed",
       })
       skipped += 1
       continue

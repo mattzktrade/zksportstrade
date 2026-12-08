@@ -6,7 +6,10 @@ import { getPortalProfile } from "@/lib/supabase/profile"
 import { hasCmsPermission } from "@/lib/auth/permissions"
 import { getServerSiteOrigin } from "@/lib/auth/site-origin"
 import {
-  DEFAULT_SENDABLE_FILTER,
+  uniqueAbSplitNames,
+  DEFAULT_AUDIENCE_FILTER,
+  partitionAudienceForAbTest,
+  sanitizeAudienceFilter,
   type MarketingAudienceFilter,
 } from "@/lib/crm/marketing-audience"
 import {
@@ -48,7 +51,7 @@ export async function saveMarketingAudience(input: {
   if (!gate.ok) return gate
   const name = input.name.trim()
   if (!name) return { ok: false, message: "Name the group." }
-  const filter = { ...DEFAULT_SENDABLE_FILTER, ...input.filter }
+  const filter = sanitizeAudienceFilter(input.filter)
   const freeze = Boolean(input.freeze)
   let id = input.id ?? null
   let wasFrozen = false
@@ -87,6 +90,134 @@ export async function saveMarketingAudience(input: {
   }
   revalidateMarketing()
   return { ok: true, message: freeze ? "Group saved as a snapshot." : "Audience saved.", id }
+}
+
+export async function splitMarketingAudience(input: { audienceId: string }): Promise<{
+  ok: boolean
+  message: string
+  aId?: string
+  bId?: string
+  aCount?: number
+  bCount?: number
+}> {
+  const gate = await requireMarketing()
+  if (!gate.ok) return gate
+  const audienceId = input.audienceId.trim()
+  if (!audienceId) return { ok: false, message: "Pick a group to split." }
+
+  const { data: audience, error: loadError } = await gate.admin
+    .from("marketing_audiences")
+    .select("id, name, description, filter, frozen, ab_pair_id")
+    .eq("id", audienceId)
+    .maybeSingle()
+  if (loadError) {
+    if (/ab_pair_id/.test(loadError.message)) {
+      return { ok: false, message: "Apply the A/B split database migration first." }
+    }
+    return { ok: false, message: loadError.message }
+  }
+  if (!audience) return { ok: false, message: "Group not found." }
+  if (audience.ab_pair_id) {
+    return { ok: false, message: "This group is already half of an A/B test. Split the live group instead." }
+  }
+
+  const members = await resolveAudienceMembers((audience.filter ?? {}) as MarketingAudienceFilter, {
+    audienceId,
+    frozen: Boolean(audience.frozen),
+  })
+  if (members.length < 2) {
+    return { ok: false, message: "Need at least two people in the group to split." }
+  }
+
+  const { data: existingNames } = await gate.admin.from("marketing_audiences").select("name")
+  const stamp = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
+  const names = uniqueAbSplitNames(
+    String(audience.name),
+    (existingNames ?? []).map((row) => String(row.name)),
+    stamp,
+  )
+  const { a, b } = partitionAudienceForAbTest(members)
+  const pairId = crypto.randomUUID()
+  const now = new Date().toISOString()
+  const filter = sanitizeAudienceFilter(audience.filter)
+  const shared = {
+    description: audience.description,
+    filter,
+    frozen: true,
+    ab_pair_id: pairId,
+    ab_source_audience_id: audienceId,
+    created_by: gate.profile.id,
+    updated_at: now,
+  }
+
+  let created = await gate.admin
+    .from("marketing_audiences")
+    .insert([
+      { ...shared, name: names.a, ab_variant: "A" },
+      { ...shared, name: names.b, ab_variant: "B" },
+    ])
+    .select("id, ab_variant")
+
+  if (created.error && /ab_source_audience_id/.test(created.error.message)) {
+    const withoutSource = {
+      description: shared.description,
+      filter: shared.filter,
+      frozen: shared.frozen,
+      ab_pair_id: shared.ab_pair_id,
+      created_by: shared.created_by,
+      updated_at: shared.updated_at,
+    }
+    created = await gate.admin
+      .from("marketing_audiences")
+      .insert([
+        { ...withoutSource, name: names.a, ab_variant: "A" },
+        { ...withoutSource, name: names.b, ab_variant: "B" },
+      ])
+      .select("id, ab_variant")
+  }
+  if (created.error || !created.data?.length) {
+    if (created.error && /ab_pair_id|ab_variant/.test(created.error.message)) {
+      return { ok: false, message: "Apply the A/B split database migration first." }
+    }
+    return { ok: false, message: created.error?.message || "Could not create the A/B copies." }
+  }
+
+  const aId = created.data.find((row) => row.ab_variant === "A")?.id
+  const bId = created.data.find((row) => row.ab_variant === "B")?.id
+  if (!aId || !bId) {
+    await gate.admin.from("marketing_audiences").delete().in("id", created.data.map((row) => String(row.id)))
+    return { ok: false, message: "Could not create both A and B." }
+  }
+
+  try {
+    await saveAudienceMembersSnapshot(gate.admin, String(aId), a)
+    await saveAudienceMembersSnapshot(gate.admin, String(bId), b)
+  } catch (error) {
+    await gate.admin.from("marketing_audiences").delete().in("id", [String(aId), String(bId)])
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : "Could not finish the split.",
+    }
+  }
+
+  const { count: calendarCount } = await gate.admin
+    .from("marketing_calendar_items")
+    .select("id", { count: "exact", head: true })
+    .eq("audience_id", audienceId)
+  const calendarNote =
+    (calendarCount ?? 0) > 0
+      ? " Calendar sends on this live group still go to everyone — attach the two test emails to A and B."
+      : ""
+
+  revalidateMarketing()
+  return {
+    ok: true,
+    message: `This group is still live. Frozen copies: A (${a.length}) and B (${b.length}).${calendarNote}`,
+    aId: String(aId),
+    bId: String(bId),
+    aCount: a.length,
+    bCount: b.length,
+  }
 }
 
 export async function setAudienceMemberOverride(input: {
@@ -230,6 +361,8 @@ export async function saveMarketingNewsletter(input: {
   audienceId: string | null
   body: NewsletterBody
   calendarItemId?: string | null
+  /** Skip list refresh — used while typing so a paste is not lost on reload. */
+  quiet?: boolean
 }): Promise<{ ok: boolean; message: string; id?: string }> {
   const gate = await requireMarketing()
   if (!gate.ok) return gate
@@ -268,8 +401,10 @@ export async function saveMarketingNewsletter(input: {
       })
       .eq("id", input.calendarItemId)
   }
-  revalidateMarketing()
-  revalidatePath(`/admin/marketing/newsletters/${id}`)
+  if (!input.quiet) {
+    revalidateMarketing()
+    revalidatePath(`/admin/marketing/newsletters/${id}`)
+  }
   return { ok: true, message: "Draft saved.", id }
 }
 
@@ -444,7 +579,7 @@ async function ensureBeatAudience(input: {
   const { data: existing } = await input.admin.from("marketing_audiences").select("id").eq("slug", slug).maybeSingle()
   if (existing?.id) return String(existing.id)
   const filter: MarketingAudienceFilter = {
-    ...DEFAULT_SENDABLE_FILTER,
+    ...DEFAULT_AUDIENCE_FILTER,
     seriesKeys: [series],
     relationship: "attended_or_booked",
   }

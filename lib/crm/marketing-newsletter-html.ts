@@ -1,5 +1,6 @@
 import { firstNameFrom } from "@/lib/crm/marketing-audience"
 import { BOOKING_SELLER } from "@/lib/booking-forms/template"
+import { toDisplayImageUrl } from "@/lib/images/display-image-url"
 
 export const ZK_RED = "#f50000"
 export const ZK_BLACK = "#080808"
@@ -16,6 +17,9 @@ export function newsletterAssets(origin: string = PUBLIC_ASSET_ORIGIN) {
     hero: `${base}/hero.jpg`,
     heroEnquired: `${base}/hero-enquired.jpg`,
     heroSeasonFinale: `${base}/hero-season-finale.jpg`,
+    heroBSeason: `${base}/hero-b-season.jpg`,
+    heroBAttended: `${base}/hero-b-attended.jpg`,
+    heroBEnquired: `${base}/hero-b-enquired.jpg`,
     feedback: `${base}/feedback.png`,
     calendar: `${base}/calendar.png`,
     flag: `${base}/flag.png`,
@@ -64,6 +68,8 @@ export type NewsletterCtaBlock = {
   note?: string
   /** Red italic note with feedback icon (enquired layout). */
   noteAccent?: boolean
+  /** Option B: filled red bar (default) or red italic text link. */
+  style?: "bar" | "text"
 }
 export type NewsletterOfferBlock = { type: "offer"; text: string }
 export type NewsletterFeatureItem = { icon?: "feedback" | "calendar" | "flag"; title: string; text: string }
@@ -83,6 +89,8 @@ export type NewsletterBlock =
 
 export type NewsletterBody = {
   previewText?: string
+  /** Option B mockups — black layout. Default / omitted is the classic white template. */
+  theme?: "classic" | "dark"
   blocks: NewsletterBlock[]
 }
 
@@ -130,23 +138,23 @@ export function openPixelUrl(origin: string, token: string): string {
   return `${origin.replace(/\/$/, "")}/api/marketing/t/o/${encodeURIComponent(token)}`
 }
 
-/** Prefer designed newsletter heroes whenever an old catalog / Velocity URL is still on the draft. */
+/**
+ * Hosted newsletter files stay on this origin so local preview works.
+ * Any other URL — catalog, Wix, etc. — is shown as pasted, not swapped for the thank-you hero.
+ */
 export function resolveNewsletterHeroUrl(
   imageUrl: string | undefined,
   assets: ReturnType<typeof newsletterAssets>,
 ): string {
   const raw = imageUrl?.trim()
   if (!raw) return assets.hero
+  if (/hero-b-season\.jpg/i.test(raw)) return assets.heroBSeason
+  if (/hero-b-attended\.jpg/i.test(raw)) return assets.heroBAttended
+  if (/hero-b-enquired\.jpg/i.test(raw)) return assets.heroBEnquired
   if (/hero-enquired\.jpg/i.test(raw)) return assets.heroEnquired
   if (/hero-season-finale\.jpg/i.test(raw)) return assets.heroSeasonFinale
   if (/\/images\/newsletter\/hero\.jpg(?:\?|$)/i.test(raw)) return assets.hero
-  if (
-    /velocity-terrace\.com|night-qualifying|lounge-marina|hero-track|circuits\/abudhabi|wixstatic\.com/i.test(
-      raw,
-    )
-  ) {
-    return assets.hero
-  }
+  if (/^https?:\/\//i.test(raw)) return toDisplayImageUrl(raw, { variant: "hero" })
   return raw
 }
 
@@ -203,6 +211,176 @@ function resolveBodyCopy(text: string | undefined): string {
   return raw
 }
 
+export function isDarkNewsletter(body: NewsletterBody): boolean {
+  return body.theme === "dark"
+}
+
+const DARK_RED = "#F90202"
+
+function darkBodyParagraphsHtml(text: string): string {
+  const parts = text
+    .split(/\n{2,}/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+  return parts
+    .map((part, index) => {
+      const html = escapeHtml(part).replaceAll("\n", "<br/>")
+      const isGreeting = index === 0 && /^Hi\b/i.test(part)
+      if (isGreeting) {
+        return `<p class="greeting" style="margin:0 0 18px;font-family:Arial,Helvetica,sans-serif;font-size:28px;line-height:34px;font-style:italic;font-weight:bold;color:#ffffff;">${html}</p>`
+      }
+      const margin = index === parts.length - 1 ? "0" : "0 0 16px"
+      return `<p style="margin:${margin};font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:24px;color:#ffffff;">${html}</p>`
+    })
+    .join("")
+}
+
+function renderDarkNewsletterHtml(input: {
+  body: NewsletterBody
+  merge: NewsletterMerge
+  origin: string
+  token?: string | null
+  campaign: string
+  unsubscribeUrl: string
+  assets: ReturnType<typeof newsletterAssets>
+  wrap: (href: string) => string
+}): { html: string; text: string } {
+  const hero = input.body.blocks.find((b): b is NewsletterHeroBlock => b.type === "hero")
+  const copy = input.body.blocks.find((b): b is NewsletterBodyBlock => b.type === "body")
+  const cta = input.body.blocks.find((b): b is NewsletterCtaBlock => b.type === "cta")
+
+  const preview = applyMergeTags(
+    input.body.previewText?.trim() || "Thank you for joining us with ZK.",
+    input.merge,
+  )
+  const heroUrl = hero?.imageUrl?.trim()
+    ? resolveNewsletterHeroUrl(hero.imageUrl, input.assets)
+    : input.assets.heroBAttended
+  const heroKicker = hero?.kicker ? applyMergeTags(hero.kicker, input.merge) : ""
+  const heroHeadline = hero?.headline ? applyMergeTags(hero.headline, input.merge) : ""
+  const heroAlt = escapeHtml(
+    [heroKicker, heroHeadline].filter(Boolean).join(" — ") || "ZK Sports & Entertainment",
+  )
+  const bodyText = applyMergeTags((copy?.text ?? "").trim() || "Hi {{first_name}},", input.merge)
+  const ctaLabel = applyMergeTags(cta?.label?.trim() || "Reply to the team →", input.merge)
+  const ctaHref = input.wrap(applyMergeTags(cta?.href?.trim() || DEFAULT_CTA_HREF, input.merge))
+  const addressLines = BOOKING_SELLER.addressLines.join(", ")
+
+  const textParts: string[] = [preview, "", heroKicker, heroHeadline, bodyText, "", `${ctaLabel}: ${ctaHref}`]
+
+  const ctaHtml = [
+    `<table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr>`,
+    `<td bgcolor="${DARK_RED}" style="background-color:${DARK_RED};">`,
+    `<a class="cta" href="${escapeHtml(ctaHref)}" style="display:inline-block;padding:12px 20px;font-family:Arial,Helvetica,sans-serif;font-size:17px;line-height:21px;font-style:italic;font-weight:bold;letter-spacing:0.02em;color:#ffffff;text-decoration:none;">`,
+    escapeHtml(ctaLabel),
+    `</a></td></tr></table>`,
+  ].join("")
+
+  const html = `<!doctype html>
+<html lang="en" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="x-apple-disable-message-reformatting">
+<meta name="format-detection" content="telephone=no,address=no,email=no,date=no,url=no">
+<title>ZK Sports</title>
+<!--[if mso]>
+<xml>
+<o:OfficeDocumentSettings>
+<o:PixelsPerInch>96</o:PixelsPerInch>
+</o:OfficeDocumentSettings>
+</xml>
+<![endif]-->
+<style>
+  body, table, td, a { -webkit-text-size-adjust: 100%; -ms-text-size-adjust: 100%; }
+  table, td { mso-table-lspace: 0pt; mso-table-rspace: 0pt; border-collapse: collapse; }
+  img { border: 0; outline: none; text-decoration: none; -ms-interpolation-mode: bicubic; }
+  a[x-apple-data-detectors] { color: inherit !important; text-decoration: none !important; }
+  @media only screen and (max-width: 480px) {
+    .body-pad { padding: 22px 22px 8px !important; }
+    .cta-pad { padding: 18px 22px 16px !important; }
+    .rule-pad { padding: 0 22px !important; }
+    .footer-pad { padding: 20px 22px 28px !important; }
+    .body-copy { font-size: 16px !important; line-height: 24px !important; }
+    .greeting { font-size: 24px !important; line-height: 30px !important; }
+    .cta { font-size: 16px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background-color:#080808;font-family:Arial,Helvetica,sans-serif;">
+<div style="display:none;font-size:1px;line-height:1px;color:#080808;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">
+  ${escapeHtml(preview)}
+</div>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#080808">
+<tr>
+<td align="center">
+<!--[if mso]>
+<table role="presentation" width="640" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td>
+<![endif]-->
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:640px;background:#080808;" bgcolor="#080808">
+<tr>
+<td bgcolor="#080808" style="padding:0;line-height:0;font-size:0;">
+  <a href="${NEWSLETTER_WEB}" style="display:block;line-height:0;">
+    <img src="${escapeHtml(heroUrl)}" width="640" alt="${heroAlt}" style="display:block;width:100%;max-width:640px;height:auto;border:0;outline:none;text-decoration:none;">
+  </a>
+</td>
+</tr>
+<tr>
+<td class="body-pad body-copy" style="padding:28px 36px 8px;font-family:Arial,Helvetica,sans-serif;color:#ffffff;">
+  ${darkBodyParagraphsHtml(bodyText)}
+</td>
+</tr>
+<tr>
+<td class="cta-pad" style="padding:20px 36px 18px;">
+  ${ctaHtml}
+</td>
+</tr>
+<tr>
+<td class="rule-pad" style="padding:0 36px 4px;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>
+  <td style="height:2px;line-height:2px;font-size:2px;background-color:${DARK_RED};">&nbsp;</td>
+  </tr></table>
+</td>
+</tr>
+<tr>
+<td class="footer-pad" style="padding:22px 36px 32px;color:#ffffff;font-family:Arial,Helvetica,sans-serif;">
+  <p style="margin:0 0 10px;font-size:15px;line-height:20px;font-weight:bold;color:#ffffff;">ZK Sports &amp; Entertainment</p>
+  <p style="margin:0 0 16px;font-size:12px;line-height:18px;color:#d4d4d4;">
+    ${escapeHtml(BOOKING_SELLER.legalName)}<br>
+    ${escapeHtml(addressLines)}<br>
+    TRN ${escapeHtml(BOOKING_SELLER.trn)}
+  </p>
+  <p style="margin:0 0 16px;font-size:12px;line-height:18px;color:#ffffff;">
+    <a href="mailto:${NEWSLETTER_EMAIL}" style="color:#ffffff;text-decoration:none;">${NEWSLETTER_EMAIL}</a>
+    <span style="color:#777777;">&nbsp;|&nbsp;</span>
+    <a href="${NEWSLETTER_WEB}" style="color:#ffffff;text-decoration:none;">zk-sports.com</a>
+    <span style="color:#777777;">&nbsp;|&nbsp;</span>
+    <a href="${NEWSLETTER_WHATSAPP_LINK}" style="color:#ffffff;text-decoration:none;">${NEWSLETTER_WHATSAPP}</a>
+  </p>
+  <p style="margin:0;font-size:12px;line-height:18px;">
+    <a href="${escapeHtml(input.unsubscribeUrl)}" style="color:#bdbdbd;text-decoration:underline;">Unsubscribe</a>
+  </p>
+</td>
+</tr>
+</table>
+<!--[if mso]>
+</td></tr></table>
+<![endif]-->
+</td>
+</tr>
+</table>
+${
+  input.token
+    ? `<img src="${escapeHtml(openPixelUrl(input.origin, input.token))}" width="1" height="1" alt="" style="display:block;border:0;width:1px;height:1px"/>`
+    : ""
+}
+</body>
+</html>`
+
+  textParts.push("Unsubscribe: " + input.unsubscribeUrl)
+  return { html, text: textParts.filter(Boolean).join("\n").trim() }
+}
+
 /**
  * Renders the designed ZK newsletter HTML (640px table layout).
  * Hero artwork carries the headline; body / features / CTA stay editable via NewsletterBody blocks.
@@ -227,6 +405,10 @@ export function renderNewsletterHtml(input: {
       ? input.origin || PUBLIC_ASSET_ORIGIN
       : input.origin
   const assets = newsletterAssets(assetOrigin.startsWith("http") ? assetOrigin : PUBLIC_ASSET_ORIGIN)
+
+  if (isDarkNewsletter(input.body)) {
+    return renderDarkNewsletterHtml({ ...input, assets, wrap })
+  }
 
   const hero = input.body.blocks.find((b): b is NewsletterHeroBlock => b.type === "hero")
   const copy = input.body.blocks.find((b): b is NewsletterBodyBlock => b.type === "body")

@@ -1,9 +1,11 @@
 "use client"
 
-import { useMemo, useRef, useState, useTransition } from "react"
+import { useEffect, useMemo, useRef, useState, useTransition } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
+  ArrowDown,
+  ArrowUp,
   Building2,
   Plus,
   Search,
@@ -32,7 +34,25 @@ import {
   StatusPill,
 } from "@/components/admin/admin-page-kit"
 import type { AdminRaceOption } from "@/lib/admin/queries"
-import { accountKindLabels, type AccountKind } from "@/lib/crm/account-kinds"
+import { ACCOUNT_KIND_OPTIONS, accountKindLabels, type AccountKind } from "@/lib/crm/account-kinds"
+import {
+  DIRECTORY_EVENT_RELATIONS,
+  DIRECTORY_SORT_OPTIONS,
+  accountMatchesEvent,
+  accountMatchesStatus,
+  accountMatchesTypes,
+  defaultSortDir,
+  eventChipLabel,
+  eventChipTone,
+  parseTypeFilter,
+  sortDirectoryRows,
+  sortEventsForChips,
+  type DirectoryEventRelation,
+  type DirectorySortDir,
+  type DirectorySortKey,
+  type DirectoryStatusFilter,
+  type DirectoryTypeFilter,
+} from "@/lib/crm/directory-filters"
 import {
   ACCOUNT_LIFECYCLE_LABELS,
   lifecycleTone,
@@ -44,7 +64,7 @@ import {
   type ClientDirectoryRow,
   type StaffOption,
 } from "@/lib/crm/lead-types"
-import { fetchClientDirectoryPage } from "@/app/(admin)/admin/leads/actions"
+import { bulkSetAccountTypes, fetchClientDirectoryPage } from "@/app/(admin)/admin/leads/actions"
 import { writeLeadsClientCache } from "@/lib/admin/leads-client-cache"
 import { cn } from "@/lib/utils"
 import { usePersistedAdminFilters } from "@/lib/admin/use-persisted-admin-filters"
@@ -113,6 +133,135 @@ function raceOptionLabel(race: AdminRaceOption): string {
   return `${race.name} ${race.season}`
 }
 
+type ListState = {
+  view: View
+  query: string
+  ownerFilter: string
+  sourceFilter: string
+  eventFilter: string
+  eventRelation: DirectoryEventRelation
+  statusFilter: DirectoryStatusFilter
+  typeFilter: DirectoryTypeFilter[]
+  sortKey: DirectorySortKey
+  sortDir: DirectorySortDir
+}
+
+const DEFAULT_LIST_STATE: ListState = {
+  view: "accounts",
+  query: "",
+  ownerFilter: "all",
+  sourceFilter: "",
+  eventFilter: "",
+  eventRelation: "any",
+  statusFilter: "",
+  typeFilter: [],
+  sortKey: "activity",
+  sortDir: "desc",
+}
+
+const URL_KEYS: Record<keyof ListState, string> = {
+  view: "view",
+  query: "q",
+  ownerFilter: "owner",
+  sourceFilter: "source",
+  eventFilter: "event",
+  eventRelation: "rel",
+  statusFilter: "status",
+  typeFilter: "type",
+  sortKey: "sort",
+  sortDir: "dir",
+}
+
+const RELATIONS = new Set(DIRECTORY_EVENT_RELATIONS.map((item) => item.id))
+const SORT_KEYS = new Set(DIRECTORY_SORT_OPTIONS.map((item) => item.id))
+const STATUSES = new Set<DirectoryStatusFilter>(["", "booked", "lead", "mismatch"])
+
+/** Filters and sort in the address bar so a view can be shared and reloaded. */
+function listStateFromUrl(search: string): Partial<ListState> | null {
+  const params = new URLSearchParams(search)
+  const out: Partial<ListState> = {}
+  const view = params.get(URL_KEYS.view)
+  if (view === "accounts" || view === "contacts") out.view = view
+  const q = params.get(URL_KEYS.query)
+  if (q != null) out.query = q
+  const owner = params.get(URL_KEYS.ownerFilter)
+  if (owner) out.ownerFilter = owner
+  const source = params.get(URL_KEYS.sourceFilter)
+  if (source != null) out.sourceFilter = source
+  const event = params.get(URL_KEYS.eventFilter)
+  if (event != null) out.eventFilter = event
+  const rel = params.get(URL_KEYS.eventRelation) as DirectoryEventRelation | null
+  if (rel && RELATIONS.has(rel)) out.eventRelation = rel
+  const status = params.get(URL_KEYS.statusFilter) as DirectoryStatusFilter | null
+  if (status != null && STATUSES.has(status)) out.statusFilter = status
+  const type = params.get(URL_KEYS.typeFilter)
+  if (type != null) out.typeFilter = parseTypeFilter(type.split(",").filter(Boolean))
+  const sort = params.get(URL_KEYS.sortKey) as DirectorySortKey | null
+  if (sort && SORT_KEYS.has(sort)) out.sortKey = sort
+  const dir = params.get(URL_KEYS.sortDir)
+  if (dir === "asc" || dir === "desc") out.sortDir = dir
+  return Object.keys(out).length > 0 ? out : null
+}
+
+function listStateToSearch(state: ListState): string {
+  const params = new URLSearchParams()
+  for (const key of Object.keys(DEFAULT_LIST_STATE) as Array<keyof ListState>) {
+    const value = state[key]
+    const fallback = DEFAULT_LIST_STATE[key]
+    if (Array.isArray(value)) {
+      if (value.length > 0) params.set(URL_KEYS[key], value.join(","))
+      continue
+    }
+    if (value !== fallback) params.set(URL_KEYS[key], String(value))
+  }
+  const text = params.toString()
+  return text ? `?${text}` : ""
+}
+
+const EVENT_CHIP_CLASS: Record<ReturnType<typeof eventChipTone>, string> = {
+  attended: "bg-emerald-700 text-white",
+  booked: "bg-emerald-100 text-emerald-800",
+  enquired: "bg-amber-100 text-amber-800",
+  lost: "bg-slate-100 text-slate-400 line-through",
+  interested: "bg-sky-50 text-sky-700",
+}
+
+function SortHeader({
+  label,
+  sortKey,
+  current,
+  dir,
+  onSort,
+}: {
+  label: string
+  sortKey: DirectorySortKey
+  current: DirectorySortKey
+  dir: DirectorySortDir
+  onSort: (key: DirectorySortKey) => void
+}) {
+  const active = current === sortKey
+  return (
+    <button
+      type="button"
+      onClick={() => onSort(sortKey)}
+      className={cn(
+        "inline-flex items-center gap-1 uppercase tracking-wide hover:text-primary",
+        active && "text-primary",
+      )}
+      aria-label={`Sort by ${label}`}
+    >
+      {label}
+      {active ? (
+        dir === "asc" ? (
+          <ArrowUp className="h-3 w-3" />
+        ) : (
+          <ArrowDown className="h-3 w-3" />
+        )
+      ) : null}
+    </button>
+  )
+}
+
 function SelectBox({
   checked,
   onChange,
@@ -154,17 +303,31 @@ export function LeadsClient({
   }> | null>(null)
   const [pending, startTransition] = useTransition()
   const router = useRouter()
-  const [listState, setListState] = usePersistedAdminFilters("zk-admin-leads-filters-v4", {
-    view: "accounts" as View,
-    query: "",
-    ownerFilter: "all",
-    sourceFilter: "",
-    eventFilter: "",
-    lifecycleFilter: "",
+  const [urlOverride] = useState(() =>
+    typeof window === "undefined" ? null : listStateFromUrl(window.location.search),
+  )
+  const [listState, setListState] = usePersistedAdminFilters<ListState>("zk-admin-leads-filters-v5", DEFAULT_LIST_STATE, {
+    override: urlOverride,
   })
-  const { query, ownerFilter, sourceFilter, eventFilter, lifecycleFilter } = listState
+  const {
+    query,
+    ownerFilter,
+    sourceFilter,
+    eventFilter,
+    eventRelation,
+    statusFilter,
+    typeFilter,
+    sortKey,
+    sortDir,
+  } = listState
+  useEffect(() => {
+    const search = listStateToSearch(listState)
+    if (search === window.location.search) return
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${search}`)
+  }, [listState])
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [bulkRaceId, setBulkRaceId] = useState("")
+  const [bulkKind, setBulkKind] = useState<AccountKind | "">("")
   const view: View = listState.view === "contacts" ? "contacts" : "accounts"
   const [showCreate, setShowCreate] = useState(false)
   const [showBulkUpload, setShowBulkUpload] = useState(false)
@@ -219,26 +382,81 @@ export function LeadsClient({
   const myCount = clients.filter((client) => client.owner_profile_id === currentProfileId).length
   const contactCount = clients.reduce((sum, client) => sum + client.contacts.length, 0)
 
+  const needTypeCount = clients.filter((client) => client.account_types.length === 0).length
+  const mismatchCount = clients.filter((client) => accountMatchesStatus(client, "mismatch")).length
+
   const filteredClients = useMemo(() => {
-    return clients.filter((client) => {
+    const rows = clients.filter((client) => {
       if (ownerFilter === "mine" && client.owner_profile_id !== currentProfileId) return false
       if (ownerFilter === "unassigned" && client.owner_profile_id) return false
       if (ownerFilter !== "all" && ownerFilter !== "mine" && ownerFilter !== "unassigned") {
         if (client.owner_profile_id !== ownerFilter) return false
       }
       if (sourceFilter && client.source !== sourceFilter) return false
-      if (lifecycleFilter === "client" && client.lifecycle !== "client") return false
-      if (lifecycleFilter === "lead" && client.lifecycle !== "lead") return false
-      if (
-        eventFilter &&
-        !client.interest_race_ids.includes(eventFilter) &&
-        !client.enquiry_race_ids.includes(eventFilter)
-      ) {
-        return false
-      }
+      if (!accountMatchesStatus(client, statusFilter)) return false
+      if (!accountMatchesTypes(client, typeFilter)) return false
+      if (!accountMatchesEvent(client, eventFilter, eventRelation)) return false
       return matchesQuery(client, q)
     })
-  }, [clients, currentProfileId, eventFilter, lifecycleFilter, ownerFilter, q, sourceFilter])
+    return sortDirectoryRows(rows, sortKey, sortDir)
+  }, [
+    clients,
+    currentProfileId,
+    eventFilter,
+    eventRelation,
+    ownerFilter,
+    q,
+    sortDir,
+    sortKey,
+    sourceFilter,
+    statusFilter,
+    typeFilter,
+  ])
+
+  function setSort(key: DirectorySortKey) {
+    setListState((current) => ({
+      ...current,
+      sortKey: key,
+      sortDir:
+        current.sortKey === key ? (current.sortDir === "asc" ? "desc" : "asc") : defaultSortDir(key),
+    }))
+  }
+
+  function toggleType(kind: DirectoryTypeFilter) {
+    setListState((current) => ({
+      ...current,
+      typeFilter: current.typeFilter.includes(kind)
+        ? current.typeFilter.filter((item) => item !== kind)
+        : [...current.typeFilter, kind],
+    }))
+  }
+
+  function applyBulkType(mode: "replace" | "add") {
+    if (!bulkKind) {
+      toast.error("Choose a type first.")
+      return
+    }
+    const accountIds = selectedVisible.map((client) => client.id)
+    startTransition(async () => {
+      const result = await bulkSetAccountTypes({ accountIds, kinds: [bulkKind], mode })
+      if (!result.ok) {
+        toast.error(result.message)
+        return
+      }
+      toast.success(result.message)
+      const next = new Map(result.updated.map((row) => [row.id, row.account_types]))
+      setClients((current) =>
+        current.map((client) => (next.has(client.id) ? { ...client, account_types: next.get(client.id)! } : client)),
+      )
+      setSelectedIds(new Set())
+      setBulkKind("")
+      try {
+        applyDirectory(await requestFreshPage())
+      } catch {
+        /* optimistic type change stays */
+      }
+    })
+  }
 
   const contactRows = useMemo(() => {
     return filteredClients.flatMap((client) =>
@@ -292,7 +510,25 @@ export function LeadsClient({
         current.map((client) => {
           if (!targets.has(client.id)) return client
           const ids = client.interest_race_ids.filter((id) => id !== raceId)
-          return { ...client, interest_race_ids: interested ? [...ids, raceId] : ids }
+          const hasEvent = client.events.some((event) => event.race_id === raceId)
+          const events = hasEvent
+            ? client.events.map((event) => (event.race_id === raceId ? { ...event, interested } : event))
+            : interested
+              ? [
+                  ...client.events,
+                  {
+                    race_id: raceId,
+                    booked: false,
+                    attended: false,
+                    enquired: false,
+                    interested: true,
+                    open_enquiry: false,
+                    lost_only: false,
+                    booking_refs: [],
+                  },
+                ]
+              : client.events
+          return { ...client, interest_race_ids: interested ? [...ids, raceId] : ids, events }
         }),
       )
       setSelectedIds(new Set())
@@ -305,26 +541,56 @@ export function LeadsClient({
   }
 
   function eventChips(client: ClientDirectoryRow) {
-    const ids = [...new Set([...client.interest_race_ids, ...client.enquiry_race_ids])].filter((id) =>
-      raceLabel.has(id),
-    )
-    if (ids.length === 0) return <span className="text-slate-300">—</span>
+    const events = sortEventsForChips(client.events.filter((event) => raceLabel.has(event.race_id)))
+    if (events.length === 0) return <span className="text-slate-300">—</span>
+    const focused = eventFilter ? events.filter((event) => event.race_id === eventFilter) : []
+    const shown = [...focused, ...events.filter((event) => event.race_id !== eventFilter)].slice(0, 3)
     return (
-      <div className="flex max-w-[200px] flex-wrap gap-1">
-        {ids.slice(0, 3).map((id) => (
-          <span
-            key={id}
-            title={client.interest_race_ids.includes(id) ? "Marked as interested" : "Has an enquiry or deal"}
-            className={cn(
-              "rounded px-1.5 py-0.5 text-[8px]",
-              id === eventFilter ? "bg-primary/10 text-primary" : "bg-slate-100 text-slate-600",
-            )}
-          >
-            {raceLabel.get(id)}
-          </span>
-        ))}
-        {ids.length > 3 ? <span className="text-[8px] text-slate-400">+{ids.length - 3}</span> : null}
+      <div className="flex max-w-[220px] flex-wrap gap-1">
+        {shown.map((event) => {
+          const refs = event.booking_refs.length > 0 ? ` · ${event.booking_refs.join(", ")}` : ""
+          const interest = event.interested && (event.booked || event.enquired) ? " · also marked interested" : ""
+          return (
+            <span
+              key={event.race_id}
+              title={`${eventChipLabel(event)}${refs}${interest}`}
+              className={cn(
+                "rounded px-1.5 py-0.5 text-[8px]",
+                EVENT_CHIP_CLASS[eventChipTone(event)],
+                event.race_id === eventFilter && "ring-1 ring-primary",
+              )}
+            >
+              {raceLabel.get(event.race_id)}
+            </span>
+          )
+        })}
+        {events.length > 3 ? <span className="text-[8px] text-slate-400">+{events.length - 3}</span> : null}
       </div>
+    )
+  }
+
+  function statusPills(client: ClientDirectoryRow) {
+    const mismatch = accountMatchesStatus(client, "mismatch")
+    return (
+      <>
+        <StatusPill tone={lifecycleTone(client.lifecycle)}>{ACCOUNT_LIFECYCLE_LABELS[client.lifecycle]}</StatusPill>
+        {client.lifecycle_manual ? (
+          <span
+            className="text-[8px] font-medium text-amber-700"
+            title="Set by hand on the account. Bookings will not change it."
+          >
+            manual
+          </span>
+        ) : null}
+        {mismatch && !client.lifecycle_manual ? (
+          <span
+            className="text-[8px] font-medium text-red-600"
+            title={client.has_booking ? "Has a booking but is labelled Lead" : "Labelled Client but has no booking"}
+          >
+            check
+          </span>
+        ) : null}
+      </>
     )
   }
 
@@ -413,7 +679,7 @@ export function LeadsClient({
     <div className="space-y-3">
       <AdminPageHeader
         title="Accounts"
-        description="Companies and people in one directory. A signed booking or order marks them as a client."
+        description="Companies and people in one directory. A signed booking or order marks them as a client; cancelling every booking moves them back to a lead."
       />
 
       <AdminStats className="sm:grid-cols-2 xl:grid-cols-4">
@@ -484,33 +750,112 @@ export function LeadsClient({
             ))}
           </select>
           <select
-            value={lifecycleFilter}
-            onChange={(e) => setListState((current) => ({ ...current, lifecycleFilter: e.target.value }))}
+            value={statusFilter}
+            onChange={(e) =>
+              setListState((current) => ({ ...current, statusFilter: e.target.value as DirectoryStatusFilter }))
+            }
             className={cn(
               "h-9 rounded-md border bg-white px-3 text-[9px]",
-              lifecycleFilter && "border-primary/50 text-primary",
+              statusFilter && "border-primary/50 text-primary",
             )}
-            title="Clients are accounts with a signed booking or order"
+            title="Booked = a signed-or-later deal or a non-cancelled order, for any event"
           >
             <option value="">All statuses</option>
-            <option value="client">Booked clients</option>
-            <option value="lead">Leads</option>
+            <option value="booked">Booked clients (any event)</option>
+            <option value="lead">Leads (no booking)</option>
+            <option value="mismatch">Status needs checking</option>
           </select>
+          <details className="relative">
+            <summary
+              className={cn(
+                "flex h-9 cursor-pointer list-none items-center rounded-md border bg-white px-3 text-[9px]",
+                typeFilter.length > 0 && "border-primary/50 text-primary",
+              )}
+            >
+              {typeFilter.length === 0
+                ? "All types"
+                : typeFilter
+                    .map((kind) =>
+                      kind === "unspecified"
+                        ? "Unspecified"
+                        : ACCOUNT_KIND_OPTIONS.find((option) => option.id === kind)?.label ?? kind,
+                    )
+                    .join(", ")}
+            </summary>
+            <div className="absolute left-0 z-30 mt-1 w-52 space-y-1 rounded-md border bg-white p-2 shadow-lg">
+              {[...ACCOUNT_KIND_OPTIONS, { id: "unspecified" as const, label: "Unspecified (no type)" }].map(
+                (option) => (
+                  <label key={option.id} className="flex cursor-pointer items-center gap-2 text-[9px]">
+                    <input
+                      type="checkbox"
+                      className="h-3.5 w-3.5 accent-primary"
+                      checked={typeFilter.includes(option.id)}
+                      onChange={() => toggleType(option.id)}
+                    />
+                    {option.label}
+                  </label>
+                ),
+              )}
+              {typeFilter.length > 0 ? (
+                <button
+                  type="button"
+                  className="pt-1 text-[9px] text-slate-500 hover:text-primary"
+                  onClick={() => setListState((current) => ({ ...current, typeFilter: [] }))}
+                >
+                  Clear types
+                </button>
+              ) : null}
+            </div>
+          </details>
           <select
             value={eventFilter}
             onChange={(e) => setListState((current) => ({ ...current, eventFilter: e.target.value }))}
             className={cn(
-              "h-9 max-w-[220px] rounded-md border bg-white px-3 text-[9px]",
+              "h-9 max-w-[200px] rounded-md border bg-white px-3 text-[9px]",
               eventFilter && "border-primary/50 text-primary",
             )}
-            title="Accounts marked as interested, or with an enquiry or deal for this event"
+            title="Pick an event, then choose how the account relates to it"
           >
-            <option value="">All event interests</option>
+            <option value="">All events</option>
             {races.map((race) => (
               <option key={race.id} value={race.id}>
-                Interested in {raceOptionLabel(race)}
+                {raceOptionLabel(race)}
               </option>
             ))}
+          </select>
+          {eventFilter ? (
+            <select
+              value={eventRelation}
+              onChange={(e) =>
+                setListState((current) => ({ ...current, eventRelation: e.target.value as DirectoryEventRelation }))
+              }
+              className="h-9 rounded-md border border-primary/50 bg-white px-3 text-[9px] text-primary"
+              title="Booked and Attended come from deals, orders and check-ins. Marked interested is the hand-set tag."
+            >
+              {DIRECTORY_EVENT_RELATIONS.map((relation) => (
+                <option key={relation.id} value={relation.id}>
+                  {relation.label}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          <select
+            value={`${sortKey}:${sortDir}`}
+            onChange={(e) => {
+              const [key, dir] = e.target.value.split(":") as [DirectorySortKey, DirectorySortDir]
+              setListState((current) => ({ ...current, sortKey: key, sortDir: dir }))
+            }}
+            className="h-9 rounded-md border bg-white px-3 text-[9px] lg:hidden"
+            aria-label="Sort by"
+          >
+            {DIRECTORY_SORT_OPTIONS.flatMap((option) => [
+              <option key={`${option.id}:desc`} value={`${option.id}:desc`}>
+                Sort: {option.label} {option.id === "name" ? "Z–A" : "high to low"}
+              </option>,
+              <option key={`${option.id}:asc`} value={`${option.id}:asc`}>
+                Sort: {option.label} {option.id === "name" ? "A–Z" : "low to high"}
+              </option>,
+            ])}
           </select>
           <div className="relative w-full min-w-0 sm:ml-auto sm:min-w-[240px] sm:max-w-sm sm:flex-1">
             <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -523,6 +868,47 @@ export function LeadsClient({
             />
           </div>
         </div>
+
+        {needTypeCount > 0 || mismatchCount > 0 || filteredClients.length !== clients.length ? (
+          <div className="flex flex-wrap items-center gap-2 border-b border-[#eceef1] px-4 py-2 text-[9px]">
+            <span className="text-slate-500">
+              Showing {filteredClients.length} of {clients.length} accounts
+            </span>
+            {needTypeCount > 0 ? (
+              <button
+                type="button"
+                onClick={() =>
+                  setListState((current) => ({ ...current, view: "accounts", typeFilter: ["unspecified"] }))
+                }
+                className="rounded-full bg-amber-50 px-2.5 py-1 font-semibold text-amber-800 hover:bg-amber-100"
+                title="Accounts with no type are left out of 'Direct clients only' marketing groups"
+              >
+                {needTypeCount} account{needTypeCount === 1 ? "" : "s"} need a type
+              </button>
+            ) : null}
+            {mismatchCount > 0 ? (
+              <button
+                type="button"
+                onClick={() => setListState((current) => ({ ...current, statusFilter: "mismatch" }))}
+                className="rounded-full bg-red-50 px-2.5 py-1 font-semibold text-red-700 hover:bg-red-100"
+                title="Client/Lead label does not match their bookings"
+              >
+                {mismatchCount} status{mismatchCount === 1 ? "" : "es"} to check
+              </button>
+            ) : null}
+            {filteredClients.length !== clients.length ? (
+              <button
+                type="button"
+                onClick={() =>
+                  setListState((current) => ({ ...DEFAULT_LIST_STATE, view: current.view, sortKey: current.sortKey, sortDir: current.sortDir }))
+                }
+                className="ml-auto text-slate-500 hover:text-primary"
+              >
+                Clear filters
+              </button>
+            ) : null}
+          </div>
+        ) : null}
 
         {selectedVisible.length > 0 ? (
           <div className="flex flex-wrap items-center gap-2 border-b border-[#eceef1] bg-primary/5 px-4 py-2.5">
@@ -557,6 +943,38 @@ export function LeadsClient({
             >
               Remove interest
             </button>
+            <span className="mx-1 h-5 w-px bg-primary/20" aria-hidden />
+            <select
+              value={bulkKind}
+              onChange={(e) => setBulkKind(e.target.value as AccountKind | "")}
+              className="h-8 rounded-md border bg-white px-2 text-[9px]"
+              aria-label="Account type to set"
+            >
+              <option value="">Choose type…</option>
+              {ACCOUNT_KIND_OPTIONS.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={pending || !bulkKind}
+              onClick={() => applyBulkType("replace")}
+              className="h-8 rounded-md bg-primary px-3 text-[9px] font-semibold text-white disabled:opacity-50"
+              title="Replace the type on every selected account"
+            >
+              Set type
+            </button>
+            <button
+              type="button"
+              disabled={pending || !bulkKind}
+              onClick={() => applyBulkType("add")}
+              className="h-8 rounded-md border bg-white px-3 text-[9px] font-semibold disabled:opacity-50"
+              title="Keep existing types and add this one"
+            >
+              Add type
+            </button>
             <button
               type="button"
               onClick={() => setSelectedIds(new Set())}
@@ -580,14 +998,34 @@ export function LeadsClient({
                       onChange={toggleAllVisible}
                     />
                   </th>
-                  <th className="px-4 py-2 font-medium">Company</th>
+                  <th className="px-4 py-2 font-medium">
+                    <SortHeader label="Company" sortKey="name" current={sortKey} dir={sortDir} onSort={setSort} />
+                  </th>
                   <th className="px-4 py-2 font-medium">Primary contact</th>
                   <th className="px-4 py-2 font-medium">Source</th>
                   <th className="px-4 py-2 font-medium">Events</th>
                   <th className="px-4 py-2 font-medium">Owner</th>
-                  <th className="px-4 py-2 font-medium">Deals</th>
-                  <th className="px-4 py-2 font-medium">Lifetime value</th>
-                  <th className="px-4 py-2 font-medium">Last activity</th>
+                  <th className="px-4 py-2 font-medium">
+                    <SortHeader label="Deals" sortKey="deals" current={sortKey} dir={sortDir} onSort={setSort} />
+                  </th>
+                  <th className="px-4 py-2 font-medium">
+                    <SortHeader
+                      label="Lifetime value"
+                      sortKey="value"
+                      current={sortKey}
+                      dir={sortDir}
+                      onSort={setSort}
+                    />
+                  </th>
+                  <th className="px-4 py-2 font-medium">
+                    <SortHeader
+                      label="Last activity"
+                      sortKey="activity"
+                      current={sortKey}
+                      dir={sortDir}
+                      onSort={setSort}
+                    />
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y text-[9px]">
@@ -634,9 +1072,7 @@ export function LeadsClient({
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap items-center gap-1">
-                          <StatusPill tone={lifecycleTone(client.lifecycle)}>
-                            {ACCOUNT_LIFECYCLE_LABELS[client.lifecycle]}
-                          </StatusPill>
+                          {statusPills(client)}
                           <StatusPill tone={sourceTone(client.source)}>
                             {ACCOUNT_SOURCE_LABELS[client.source]}
                           </StatusPill>
@@ -690,14 +1126,13 @@ export function LeadsClient({
                     </p>
                   ) : null}
                   <div className="flex flex-wrap items-center gap-2">
-                    <StatusPill tone={lifecycleTone(client.lifecycle)}>
-                      {ACCOUNT_LIFECYCLE_LABELS[client.lifecycle]}
-                    </StatusPill>
+                    {statusPills(client)}
                     <StatusPill tone={sourceTone(client.source)}>
                       {ACCOUNT_SOURCE_LABELS[client.source]}
                     </StatusPill>
                     <span className="text-[8px] text-slate-500">{client.deal_count} deals · {money(client.lifetime_spend)}</span>
                   </div>
+                  {eventChips(client)}
                 </div>
               )
             })}

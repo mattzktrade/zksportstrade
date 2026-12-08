@@ -92,6 +92,8 @@ export type CrmEntityProfile = {
     source: AccountSource
     lifecycle: AccountLifecycle
     leadStage: AccountLeadStage
+    /** Staff set Client/Lead by hand; bookings no longer change it. */
+    lifecycleManual: boolean
     createdAt: string
     updatedAt: string
   }
@@ -220,7 +222,15 @@ export async function getCrmEntityProfile(
     .eq("crm_account_id", cleanAccountId)
   if (cleanContactId) nativeOrderQuery = nativeOrderQuery.eq("crm_contact_id", cleanContactId)
 
-  const [{ data: owner }, { data: leadRows }, { data: dealRows }, { data: nativeOrders }, portalOrders, { data: interestRows }] =
+  const [
+    { data: owner },
+    { data: leadRows },
+    { data: dealRows },
+    { data: nativeOrders },
+    portalOrders,
+    { data: interestRows },
+    { data: lifecycleFlag },
+  ] =
     await Promise.all([
       account.owner_profile_id
         ? supabase
@@ -243,6 +253,7 @@ export async function getCrmEntityProfile(
         .from("crm_account_event_interests")
         .select("race_id")
         .eq("account_id", cleanAccountId),
+      supabase.from("crm_accounts").select("lifecycle_manual").eq("id", cleanAccountId).maybeSingle(),
     ])
 
   const leads: CrmProfileLead[] = (leadRows ?? []).map((raw) => {
@@ -357,6 +368,7 @@ export async function getCrmEntityProfile(
       source: (account.source as AccountSource | null) ?? "manual",
       lifecycle: parseAccountLifecycle(account.lifecycle),
       leadStage: parseAccountLeadStage(account.lead_stage),
+      lifecycleManual: Boolean((lifecycleFlag as { lifecycle_manual?: boolean } | null)?.lifecycle_manual),
       createdAt: account.created_at,
       updatedAt: account.updated_at,
     },

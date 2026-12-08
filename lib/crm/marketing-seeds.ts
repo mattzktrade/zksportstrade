@@ -1,19 +1,22 @@
 import { createAdminClient } from "@/lib/supabase/admin"
-import { DEFAULT_SENDABLE_FILTER, type MarketingAudienceFilter } from "@/lib/crm/marketing-audience"
+import { DEFAULT_AUDIENCE_FILTER, type MarketingAudienceFilter } from "@/lib/crm/marketing-audience"
 import { addIsoDays } from "@/lib/crm/marketing-calendar"
 import { NEWSLETTER_ASSET, emptyNewsletterBody, type NewsletterBody } from "@/lib/crm/marketing-newsletter-html"
 import { raceSeriesKey } from "@/lib/crm/race-series"
 
-const ATTENDED_FILTER: MarketingAudienceFilter = {
-  ...DEFAULT_SENDABLE_FILTER,
-  seriesKeys: ["abu-dhabi"],
-  relationship: "attended_or_booked",
+/** The Abu Dhabi seed groups cover that one race, not every Abu Dhabi year. */
+export function abuDhabiSeedFilters(raceId: string): {
+  attended: MarketingAudienceFilter
+  enquired: MarketingAudienceFilter
+} {
+  return {
+    attended: { ...DEFAULT_AUDIENCE_FILTER, raceIds: [raceId], seriesKeys: [], relationship: "attended_or_booked" },
+    enquired: { ...DEFAULT_AUDIENCE_FILTER, raceIds: [raceId], seriesKeys: [], relationship: "enquired" },
+  }
 }
 
-const ENQUIRED_FILTER: MarketingAudienceFilter = {
-  ...DEFAULT_SENDABLE_FILTER,
-  seriesKeys: ["abu-dhabi"],
-  relationship: "enquired",
+export function seasonBookedSeedFilter(raceIds: string[]): MarketingAudienceFilter {
+  return { ...DEFAULT_AUDIENCE_FILTER, raceIds, seriesKeys: [], relationship: "booked" }
 }
 
 function seasonFinaleBody(): NewsletterBody {
@@ -87,6 +90,82 @@ function attendedBody(): NewsletterBody {
   return body
 }
 
+function seasonFinaleBodyB(): NewsletterBody {
+  return {
+    theme: "dark",
+    previewText:
+      "Thank you for joining us this season. We are taking enquiries for next season's Formula 1 races and major sporting events.",
+    blocks: [
+      {
+        type: "hero",
+        kicker: "The 2026 Season Finale",
+        headline: "What a season",
+        imageUrl: NEWSLETTER_ASSET.heroBSeason,
+      },
+      {
+        type: "body",
+        text: "Hi {{first_name}},\n\nThank you for joining us this season. It was a pleasure to host you.\nWe're taking enquiries for next season's Formula 1 races and major sporting events. Tell us what's on your list and we'll help you find the right hospitality.",
+      },
+      {
+        type: "cta",
+        label: "Reply to the team →",
+        href: "mailto:sales@zk-sports.com?subject=2027%20enquiries",
+        style: "bar",
+      },
+    ],
+  }
+}
+
+function attendedBodyB(): NewsletterBody {
+  return {
+    theme: "dark",
+    previewText: "Thank you for spending race weekend with us in Abu Dhabi. We'd love your feedback — and early-bird rates for 2027.",
+    blocks: [
+      {
+        type: "hero",
+        kicker: "Abu Dhabi Grand Prix 2026",
+        headline: "Thank you for joining us",
+        imageUrl: NEWSLETTER_ASSET.heroBAttended,
+      },
+      {
+        type: "body",
+        text: "Hi {{first_name}},\n\nThank you for spending race weekend with us in Abu Dhabi.\nWe'd love to hear what you enjoyed and what we could do better.\n\nThinking about Abu Dhabi 2027? Ask us about early-bird rates or tell us which other event you have in mind.",
+      },
+      {
+        type: "cta",
+        label: "Reply to the team →",
+        href: "mailto:sales@zk-sports.com?subject=Abu%20Dhabi%20Grand%20Prix%20%E2%80%93%20Feedback%20and%202027",
+        style: "bar",
+      },
+    ],
+  }
+}
+
+function enquiredBodyB(): NewsletterBody {
+  return {
+    theme: "dark",
+    previewText: "Thanks for your interest in Abu Dhabi. Enquiries are open for 2027 and early-bird rates are available.",
+    blocks: [
+      {
+        type: "hero",
+        kicker: "Abu Dhabi Grand Prix",
+        headline: "See you in 2027?",
+        imageUrl: NEWSLETTER_ASSET.heroBEnquired,
+      },
+      {
+        type: "body",
+        text: "Hi {{first_name}},\n\nThanks for your interest in Abu Dhabi. We'd love to help you plan your 2027 race weekend. Enquiries are open and early-bird rates are available. If you have another Formula 1 race or major sporting event in mind, we can help with that too.",
+      },
+      {
+        type: "cta",
+        label: "ENQUIRE FOR ABU DHABI 2027 →",
+        href: "mailto:sales@zk-sports.com?subject=Abu%20Dhabi%202027%20enquiry",
+        style: "text",
+      },
+    ],
+  }
+}
+
 function enquiredBody(): NewsletterBody {
   const body = emptyNewsletterBody()
   body.previewText =
@@ -133,7 +212,23 @@ function enquiredBody(): NewsletterBody {
   return body
 }
 
-export async function ensureAbuDhabiMarketingSeeds(): Promise<void> {
+let seeded: Promise<void> | null = null
+
+/**
+ * Creates the starter groups, newsletters and calendar beats if they are missing.
+ * Never overwrites anything staff have edited. Runs at most once per server process.
+ */
+export function ensureAbuDhabiMarketingSeeds(): Promise<void> {
+  if (!seeded) {
+    seeded = seedAbuDhabiMarketing().catch((error) => {
+      seeded = null
+      console.warn("[marketing] seeds skipped:", error instanceof Error ? error.message : error)
+    })
+  }
+  return seeded
+}
+
+async function seedAbuDhabiMarketing(): Promise<void> {
   const admin = createAdminClient()
   if (!admin) return
   const db = admin
@@ -147,13 +242,7 @@ export async function ensureAbuDhabiMarketingSeeds(): Promise<void> {
 
   async function upsertAudience(slug: string, name: string, description: string, filter: MarketingAudienceFilter) {
     const { data: existing } = await db.from("marketing_audiences").select("id").eq("slug", slug).maybeSingle()
-    if (existing?.id) {
-      await db
-        .from("marketing_audiences")
-        .update({ name, description, filter, updated_at: new Date().toISOString() })
-        .eq("id", existing.id)
-      return String(existing.id)
-    }
+    if (existing?.id) return String(existing.id)
     const { data } = await db
       .from("marketing_audiences")
       .insert({ slug, name, description, filter, frozen: false })
@@ -199,19 +288,7 @@ export async function ensureAbuDhabiMarketingSeeds(): Promise<void> {
       .eq("beat_kind", input.beatKind)
       .eq("race_id", raceId)
       .maybeSingle()
-    if (existing?.id) {
-      await db
-        .from("marketing_calendar_items")
-        .update({
-          purpose: input.purpose,
-          audience_id: input.audienceId,
-          newsletter_id: input.newsletterId,
-          send_on: input.sendOn,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", existing.id)
-      return
-    }
+    if (existing?.id) return
     await db.from("marketing_calendar_items").insert({
       beat_kind: input.beatKind,
       race_id: raceId,
@@ -224,17 +301,18 @@ export async function ensureAbuDhabiMarketingSeeds(): Promise<void> {
     })
   }
 
+  const abuFilters = abuDhabiSeedFilters(raceId)
   const attendedAudienceId = await upsertAudience(
     "abu-dhabi-2026-attended",
     "Abu Dhabi 2026 — booked / attended",
-    "Direct clients who booked or scanned in for Abu Dhabi. Marketing commercial follow-up only — Jenny still sends the thank-you from Operations.",
-    ATTENDED_FILTER,
+    "Direct clients who booked or checked in for Abu Dhabi 2026. Marketing commercial follow-up only — Jenny still sends the thank-you from Operations.",
+    abuFilters.attended,
   )
   const enquiredAudienceId = await upsertAudience(
     "abu-dhabi-2026-enquired",
     "Abu Dhabi 2026 — enquired, did not book",
-    "People who showed interest in Abu Dhabi and did not book. Not a thank-you list.",
-    ENQUIRED_FILTER,
+    "Direct clients who enquired about or were marked interested in Abu Dhabi 2026 and did not book. Not a thank-you list.",
+    abuFilters.enquired,
   )
 
   const attendedLetterId = await upsertNewsletter({
@@ -280,11 +358,7 @@ export async function ensureAbuDhabiMarketingSeeds(): Promise<void> {
   const raceIds2026 = (races ?? [])
     .filter((row) => Number(row.season) === 2026)
     .map((row) => String(row.id))
-  const seasonBookedFilter: MarketingAudienceFilter = {
-    ...DEFAULT_SENDABLE_FILTER,
-    raceIds: raceIds2026.length ? raceIds2026 : undefined,
-    relationship: "booked",
-  }
+  const seasonBookedFilter = seasonBookedSeedFilter(raceIds2026)
   const seasonAudienceId = await upsertAudience(
     "season-2026-booked",
     "2026 season — booked clients",
@@ -307,18 +381,7 @@ export async function ensureAbuDhabiMarketingSeeds(): Promise<void> {
     .is("race_id", null)
     .eq("newsletter_id", seasonLetterId)
     .maybeSingle()
-  if (existingSeasonCal?.id) {
-    await db
-      .from("marketing_calendar_items")
-      .update({
-        purpose: "End of 2026 season — thank booked clients and open 2027 enquiries",
-        audience_id: seasonAudienceId,
-        newsletter_id: seasonLetterId,
-        send_on: seasonSendOn,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", existingSeasonCal.id)
-  } else if (seasonLetterId) {
+  if (!existingSeasonCal?.id && seasonLetterId) {
     const { data: byPurpose } = await db
       .from("marketing_calendar_items")
       .select("id")
@@ -326,18 +389,7 @@ export async function ensureAbuDhabiMarketingSeeds(): Promise<void> {
       .is("race_id", null)
       .ilike("purpose", "%End of 2026 season%")
       .maybeSingle()
-    if (byPurpose?.id) {
-      await db
-        .from("marketing_calendar_items")
-        .update({
-          purpose: "End of 2026 season — thank booked clients and open 2027 enquiries",
-          audience_id: seasonAudienceId,
-          newsletter_id: seasonLetterId,
-          send_on: seasonSendOn,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", byPurpose.id)
-    } else {
+    if (!byPurpose?.id) {
       await db.from("marketing_calendar_items").insert({
         beat_kind: "custom",
         race_id: null,
@@ -350,4 +402,26 @@ export async function ensureAbuDhabiMarketingSeeds(): Promise<void> {
       })
     }
   }
+
+  await upsertNewsletter({
+    slug: "season-2026-finale-2027-b",
+    name: "Season finale / 2027 enquiries (Option B)",
+    subject: "We hope you enjoyed the season with us",
+    audienceId: null,
+    body: seasonFinaleBodyB(),
+  })
+  await upsertNewsletter({
+    slug: "abu-dhabi-2027-early-hold-b",
+    name: "Abu Dhabi thank you / 2027 (Option B)",
+    subject: "Thank you for joining us at Abu Dhabi",
+    audienceId: null,
+    body: attendedBodyB(),
+  })
+  await upsertNewsletter({
+    slug: "abu-dhabi-2027-still-want-in-b",
+    name: "Abu Dhabi still interested? (Option B)",
+    subject: "Still interested in Abu Dhabi?",
+    audienceId: null,
+    body: enquiredBodyB(),
+  })
 }

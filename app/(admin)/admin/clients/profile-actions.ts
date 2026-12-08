@@ -11,6 +11,7 @@ import {
 import { adminAccountPath, adminContactPath, adminSupplierPath } from "@/lib/crm/profile-links"
 import { ensureSupplierForAccount } from "@/lib/inventory/suppliers"
 import { fetchAllRows } from "@/lib/supabase/fetch-all-rows"
+import { createAdminClient } from "@/lib/supabase/admin"
 import type { SupabaseClient } from "@supabase/supabase-js"
 
 type Result =
@@ -396,20 +397,43 @@ export async function updateCrmAccountLifecycle(input: {
     return { ok: false, message: "Choose a lead stage." }
   }
 
-  const { error } = await gate.supabase
+  const patch = {
+    lifecycle: input.lifecycle,
+    ...(leadStage ? { lead_stage: leadStage } : input.lifecycle === "lead" ? { lead_stage: "later" } : {}),
+    updated_at: new Date().toISOString(),
+  }
+  let { error } = await gate.supabase
     .from("crm_accounts")
-    .update({
-      lifecycle: input.lifecycle,
-      ...(leadStage ? { lead_stage: leadStage } : input.lifecycle === "lead" ? { lead_stage: "later" } : {}),
-      updated_at: new Date().toISOString(),
-    })
+    .update({ ...patch, lifecycle_manual: true })
     .eq("id", accountId)
+  if (error && /lifecycle_manual/i.test(error.message)) {
+    ;({ error } = await gate.supabase.from("crm_accounts").update(patch).eq("id", accountId))
+  }
   if (error) return { ok: false, message: error.message }
   revalidateCompany(accountId)
   return {
     ok: true,
     message: input.lifecycle === "client" ? "Marked as a client." : "Moved back to leads.",
   }
+}
+
+/** Clear a manual Client/Lead choice and let bookings decide again. */
+export async function resetCrmAccountLifecycleToAutomatic(input: { accountId: string }): Promise<Result> {
+  const gate = await requireAdminAction("accounts.manage")
+  if (!gate.ok) return gate
+  const accountId = input.accountId.trim()
+  if (!UUID_RE.test(accountId)) return { ok: false, message: "Invalid company id." }
+  const admin = createAdminClient()
+  if (!admin) return { ok: false, message: "Admin client is not configured." }
+  const { error } = await admin
+    .from("crm_accounts")
+    .update({ lifecycle_manual: false, updated_at: new Date().toISOString() })
+    .eq("id", accountId)
+  if (error) return { ok: false, message: error.message }
+  const { error: recomputeError } = await admin.rpc("crm_recompute_account_lifecycle", { p_account_id: accountId })
+  if (recomputeError) return { ok: false, message: recomputeError.message }
+  revalidateCompany(accountId)
+  return { ok: true, message: "Status now follows bookings automatically." }
 }
 
 export async function updateCrmAccountLeadStage(input: {

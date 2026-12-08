@@ -75,13 +75,30 @@ export type ClientDirectoryRow = {
     job_title: string | null
     is_primary: boolean
   }>
+  /** Staff set Client/Lead by hand; bookings no longer change it. */
+  lifecycle_manual: boolean
+  /** Has a signed-or-later deal, or a non-cancelled order. Same rule as the Client/Lead sync. */
+  has_booking: boolean
   deal_count: number
+  /** USD, signed-or-later deals plus orders no deal covers. */
   lifetime_spend: number
   last_activity_at: string
   /** Events staff tagged on the account. */
   interest_race_ids: string[]
-  /** Events the account has an enquiry or deal for. */
-  enquiry_race_ids: string[]
+  /** How the account relates to each event it touches. */
+  events: ClientDirectoryEvent[]
+}
+
+export type ClientDirectoryEvent = {
+  race_id: string
+  booked: boolean
+  attended: boolean
+  /** Enquired but did not book or attend. */
+  enquired: boolean
+  interested: boolean
+  open_enquiry: boolean
+  lost_only: boolean
+  booking_refs: string[]
 }
 
 export type StaffOption = {

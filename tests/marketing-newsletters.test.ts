@@ -7,7 +7,9 @@ import {
   applyMergeTags,
   emptyNewsletterBody,
   isTrackableHttpUrl,
+  newsletterAssets,
   renderNewsletterHtml,
+  resolveNewsletterHeroUrl,
   withUtm,
 } from "../lib/crm/marketing-newsletter-html"
 import { emailFromUnsubscribeToken, marketingUnsubscribeToken } from "../lib/crm/marketing-unsubscribe"
@@ -133,6 +135,134 @@ describe("newsletter render", () => {
     assert.equal(isTrackableHttpUrl("mailto:sales@zk-sports.com"), false)
     assert.match(withUtm("https://zk-sports.com/x", "ad"), /utm_campaign=ad/)
   })
+
+  it("keeps a staff-chosen catalog hero instead of swapping the thank-you artwork", () => {
+    const assets = newsletterAssets("https://zk-sports.trade")
+    const catalog =
+      "https://static.wixstatic.com/media/abc123~mv2.jpg/v1/fill/w_800,h_500,al_c,q_80,usm_0.66_1.00_0.01,enc_avif,quality_auto/adgp-race-track.jpg"
+    const resolved = resolveNewsletterHeroUrl(catalog, assets)
+    assert.match(resolved, /wixstatic\.com/)
+    assert.match(resolved, /abc123~mv2\.jpg/)
+    assert.doesNotMatch(resolved, /\/newsletter\/hero\.jpg/)
+
+    const rendered = renderNewsletterHtml({
+      body: {
+        blocks: [
+          {
+            type: "hero",
+            kicker: "The Season Finale",
+            headline: "We hope you enjoyed the season with us",
+            imageUrl: catalog,
+            titleBelow: true,
+          },
+          { type: "body", text: "Hi {{first_name}}," },
+        ],
+      },
+      merge: { firstName: "Sam" },
+      origin: "https://zk-sports.trade",
+      token: null,
+      campaign: "season",
+      unsubscribeUrl: "https://zk-sports.trade/unsub",
+    })
+    assert.match(rendered.html, /wixstatic\.com/)
+    assert.doesNotMatch(rendered.html, /newsletter\/hero\.jpg/)
+    assert.match(rendered.html, /We hope you enjoyed the season with us/)
+  })
+
+  it("renders the Option B dark template without classic chrome", () => {
+    for (const file of [
+      "public/images/newsletter/hero-b-season.jpg",
+      "public/images/newsletter/hero-b-attended.jpg",
+      "public/images/newsletter/hero-b-enquired.jpg",
+    ]) {
+      assert.equal(existsSync(file), true, `missing ${file}`)
+    }
+
+    const rendered = renderNewsletterHtml({
+      body: {
+        theme: "dark",
+        previewText: "What a season",
+        blocks: [
+          {
+            type: "hero",
+            kicker: "The 2026 Season Finale",
+            headline: "What a season",
+            imageUrl: NEWSLETTER_ASSET.heroBSeason,
+          },
+          {
+            type: "body",
+            text: "Hi {{first_name}},\n\nThank you for joining us this season. It was a pleasure to host you.",
+          },
+          {
+            type: "cta",
+            label: "Reply to the team →",
+            href: "mailto:sales@zk-sports.com?subject=2027%20enquiries",
+            style: "bar",
+          },
+        ],
+      },
+      merge: { firstName: "Sam" },
+      origin: "https://zk-sports.trade",
+      token: "tok",
+      campaign: "season-b",
+      unsubscribeUrl: "https://zk-sports.trade/unsubscribe/marketing?t=x",
+    })
+    assert.match(rendered.html, /Hi Sam/)
+    assert.match(rendered.html, /Thank you for joining us this season/)
+    assert.match(rendered.html, /#080808/)
+    assert.match(rendered.html, /#F90202/)
+    assert.match(rendered.html, /hero-b-season\.jpg/)
+    assert.match(rendered.html, /What a season/)
+    assert.match(rendered.html, /Reply to the team/)
+    assert.match(rendered.html, /font-style:italic/)
+    assert.match(rendered.html, /background-color:#F90202/)
+    assert.match(rendered.html, /ZK Sports International FZ LLC/)
+    assert.match(rendered.html, /Unsubscribe/)
+    assert.match(rendered.html, /\/api\/marketing\/t\/o\/tok/)
+    assert.doesNotMatch(rendered.html, /YOUR FEEDBACK/)
+    assert.doesNotMatch(rendered.html, /logo-footer\.png/)
+    assert.doesNotMatch(rendered.html, /newsletter\/header\.png/)
+    assert.doesNotMatch(rendered.html, /newsletter\/mail\.png/)
+  })
+
+  it("renders the Option B still-interested draft with a filled enquire button", () => {
+    const rendered = renderNewsletterHtml({
+      body: {
+        theme: "dark",
+        blocks: [
+          {
+            type: "hero",
+            kicker: "Abu Dhabi Grand Prix",
+            headline: "See you in 2027?",
+            imageUrl: NEWSLETTER_ASSET.heroBEnquired,
+          },
+          {
+            type: "body",
+            text: "Hi {{first_name}},\n\nThanks for your interest in Abu Dhabi.",
+          },
+          {
+            type: "cta",
+            label: "ENQUIRE FOR ABU DHABI 2027 →",
+            href: "mailto:sales@zk-sports.com?subject=Abu%20Dhabi%202027%20enquiry",
+            style: "text",
+          },
+        ],
+      },
+      merge: { firstName: "Sam" },
+      origin: "https://zk-sports.trade",
+      token: null,
+      campaign: "enquired-b",
+      unsubscribeUrl: "https://zk-sports.trade/unsub",
+    })
+    assert.match(rendered.html, /hero-b-enquired\.jpg/)
+    assert.match(rendered.html, /ENQUIRE FOR ABU DHABI 2027/)
+    assert.match(rendered.html, /font-style:italic/)
+    assert.match(rendered.html, /background-color:#F90202/)
+    assert.match(rendered.html, /color:#ffffff/)
+    assert.match(rendered.html, /Thanks for your interest in Abu Dhabi/)
+    assert.doesNotMatch(rendered.html, /YOUR FEEDBACK/)
+    assert.doesNotMatch(rendered.html, /logo-footer\.png/)
+  })
 })
 
 describe("abu dhabi drafts", () => {
@@ -156,6 +286,17 @@ describe("abu dhabi drafts", () => {
     assert.match(seeds, /attended_commercial/)
     assert.match(seeds, /enquired_missed/)
     assert.doesNotMatch(seeds, /AED|USD|\$\d|%\s*off/i)
+    assert.match(seeds, /season-2026-finale-2027-b/)
+    assert.match(seeds, /abu-dhabi-2027-early-hold-b/)
+    assert.match(seeds, /abu-dhabi-2027-still-want-in-b/)
+    assert.match(seeds, /Option B/)
+    assert.match(seeds, /theme: "dark"/)
+    assert.match(seeds, /heroBSeason|hero-b-season/)
+    assert.match(seeds, /heroBAttended|hero-b-attended/)
+    assert.match(seeds, /heroBEnquired|hero-b-enquired/)
+    assert.match(seeds, /ENQUIRE FOR ABU DHABI 2027/)
+    assert.match(seeds, /What a season/)
+    assert.match(seeds, /Thanks for your interest in Abu Dhabi/)
   })
 })
 
