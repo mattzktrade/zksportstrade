@@ -18,9 +18,13 @@ import {
 } from "@/lib/crm/marketing-audiences-store"
 import type { AudienceOverrideKind } from "@/lib/crm/marketing-audience"
 import { emptyNewsletterBody, renderNewsletterHtml, type NewsletterBody } from "@/lib/crm/marketing-newsletter-html"
-import { startNewsletterSend } from "@/lib/crm/marketing-newsletter-process"
+import {
+  resumeNewsletterSending,
+  startNewsletterSending,
+  stopNewsletterSending,
+} from "@/lib/crm/marketing-newsletter-process"
 import { sendMarketingNewsletterEmail } from "@/lib/email/send-marketing-newsletter"
-import { marketingUnsubscribeToken } from "@/lib/crm/marketing-unsubscribe"
+import { marketingUnsubscribeUrl } from "@/lib/crm/marketing-unsubscribe"
 import { raceSeriesKey } from "@/lib/crm/race-series"
 
 async function requireMarketing() {
@@ -408,42 +412,51 @@ export async function saveMarketingNewsletter(input: {
   return { ok: true, message: "Draft saved.", id }
 }
 
-export async function sendMarketingNewsletterNow(input: {
-  newsletterId: string
-  ignoreFrequencyCap?: boolean
-}): Promise<{ ok: boolean; message: string }> {
+async function requireSender() {
   const gate = await requireMarketing()
   if (!gate.ok) return gate
   if (!hasCmsPermission(gate.profile, "deals.manage")) {
-    return { ok: false, message: "You need permission to send." }
+    return { ok: false as const, message: "You need permission to send." }
   }
-  const result = await startNewsletterSend({
+  return gate
+}
+
+function revalidateNewsletter(newsletterId: string) {
+  revalidateMarketing()
+  revalidatePath(`/admin/marketing/newsletters/${newsletterId}`)
+}
+
+export async function startMarketingNewsletterSending(input: {
+  newsletterId: string
+  ignoreFrequencyCap?: boolean
+}): Promise<{ ok: boolean; message: string }> {
+  const gate = await requireSender()
+  if (!gate.ok) return gate
+  const result = await startNewsletterSending({
     newsletterId: input.newsletterId,
-    sendNow: true,
     ignoreFrequencyCap: input.ignoreFrequencyCap,
   })
-  revalidateMarketing()
-  revalidatePath(`/admin/marketing/newsletters/${input.newsletterId}`)
+  revalidateNewsletter(input.newsletterId)
   return result
 }
 
-export async function scheduleMarketingNewsletter(input: {
+export async function stopMarketingNewsletterSending(input: {
   newsletterId: string
-  scheduledAt: string
-  ignoreFrequencyCap?: boolean
 }): Promise<{ ok: boolean; message: string }> {
-  const gate = await requireMarketing()
+  const gate = await requireSender()
   if (!gate.ok) return gate
-  if (!hasCmsPermission(gate.profile, "deals.manage")) {
-    return { ok: false, message: "You need permission to send." }
-  }
-  const result = await startNewsletterSend({
-    newsletterId: input.newsletterId,
-    sendNow: false,
-    scheduledAt: input.scheduledAt,
-    ignoreFrequencyCap: input.ignoreFrequencyCap,
-  })
-  revalidateMarketing()
+  const result = await stopNewsletterSending({ newsletterId: input.newsletterId })
+  revalidateNewsletter(input.newsletterId)
+  return result
+}
+
+export async function resumeMarketingNewsletterSending(input: {
+  newsletterId: string
+}): Promise<{ ok: boolean; message: string }> {
+  const gate = await requireSender()
+  if (!gate.ok) return gate
+  const result = await resumeNewsletterSending({ newsletterId: input.newsletterId })
+  revalidateNewsletter(input.newsletterId)
   return result
 }
 
@@ -461,6 +474,7 @@ export async function sendNewsletterTest(input: {
   const to = gate.profile.email?.trim()
   if (!to) return { ok: false, message: "Your login has no email address." }
   const origin = getServerSiteOrigin()
+  const unsubscribeUrl = marketingUnsubscribeUrl(origin, to)
   const body = (data.body ?? emptyNewsletterBody()) as NewsletterBody
   body.previewText = data.preview_text || body.previewText
   const rendered = renderNewsletterHtml({
@@ -469,14 +483,14 @@ export async function sendNewsletterTest(input: {
     origin,
     token: null,
     campaign: "test",
-    unsubscribeUrl: `${origin}/unsubscribe/marketing`,
+    unsubscribeUrl,
   })
   const sent = await sendMarketingNewsletterEmail({
     to,
     subject: `[Test] ${data.subject || data.name}`,
     html: rendered.html,
     text: rendered.text,
-    unsubscribeUrl: `${origin}/api/marketing/unsubscribe?t=${encodeURIComponent(marketingUnsubscribeToken(to))}`,
+    unsubscribeUrl,
   })
   if (!sent.ok) return { ok: false, message: sent.error || sent.skipped || "Could not send the test." }
   return { ok: true, message: `Test sent to ${to}.` }

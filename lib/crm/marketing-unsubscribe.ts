@@ -20,6 +20,11 @@ export function marketingUnsubscribeToken(email: string): string {
   return `${payload}.${mac}`
 }
 
+export function marketingUnsubscribeUrl(origin: string, email: string): string {
+  const base = origin.replace(/\/$/, "")
+  return `${base}/api/marketing/unsubscribe?t=${encodeURIComponent(marketingUnsubscribeToken(email))}`
+}
+
 export function emailFromUnsubscribeToken(token: string | null | undefined): string | null {
   const raw = (token ?? "").trim()
   const dot = raw.indexOf(".")

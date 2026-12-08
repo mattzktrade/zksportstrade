@@ -12,14 +12,16 @@ export async function GET(request: Request, context: { params: Promise<{ token: 
   if (admin && token) {
     const { data } = await admin
       .from("marketing_newsletter_recipients")
-      .select("id, first_clicked_at, click_count")
+      .select("id, first_clicked_at, click_count, opened_at")
       .eq("token", token)
       .maybeSingle()
     if (data) {
+      const now = new Date().toISOString()
       await admin
         .from("marketing_newsletter_recipients")
         .update({
-          first_clicked_at: data.first_clicked_at ?? new Date().toISOString(),
+          opened_at: data.opened_at ?? now,
+          first_clicked_at: data.first_clicked_at ?? now,
           click_count: Number(data.click_count ?? 0) + 1,
           last_clicked_url: target.slice(0, 2000),
         })

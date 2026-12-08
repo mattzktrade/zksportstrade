@@ -32,7 +32,7 @@ export default async function MarketingNewsletterDetailPage({
         </Link>
         <AdminPageHeader
           title={newsletter.name}
-          description="Save a draft, send a test to yourself, then send or schedule."
+          description="Save a draft, send a test to yourself, then press Start sending. You can stop at any time."
         />
       </div>
       <MarketingSectionNav />

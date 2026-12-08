@@ -100,6 +100,7 @@ export async function runIntegrationCronJob(): Promise<IntegrationCronResult> {
     sent: 0,
     skipped: 0,
     failed: 0,
+    requeued: 0,
   }
   try {
     marketingNewsletters = await processMarketingNewsletters()
@@ -109,6 +110,7 @@ export async function runIntegrationCronJob(): Promise<IntegrationCronResult> {
       sent: 0,
       skipped: 0,
       failed: 1,
+      requeued: 0,
       message: error instanceof Error ? error.message : "Marketing newsletters failed.",
     }
   }

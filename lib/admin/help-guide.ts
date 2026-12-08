@@ -724,7 +724,7 @@ export const HELP_TOPICS: HelpTopic[] = [
           },
           {
             title: "Newsletters",
-            body: "Write, test, send. Judge bookings, then enquiries, then clicks. Opens are inflated.",
+            body: "Write, send a test to yourself, then press Start sending. Stop pauses it; Resume carries on. Judge bookings, then enquiries, then clicks. Opens are inflated.",
             href: "/admin/marketing/newsletters",
           },
           {

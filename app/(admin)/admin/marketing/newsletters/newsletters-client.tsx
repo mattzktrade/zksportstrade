@@ -9,6 +9,8 @@ import { deleteMarketingNewsletter } from "@/app/(admin)/admin/marketing/actions
 import { StatusPill } from "@/components/admin/admin-page-kit"
 import { pageSearchProps } from "@/lib/browser/laptop-qol"
 import type { MarketingNewsletterListRow } from "@/lib/crm/marketing-newsletters-store"
+import { newsletterSendControl, newsletterStatusLabel } from "@/lib/crm/marketing-newsletter-status"
+import { NewsletterSendButton, useRefreshWhileSending } from "./send-control"
 import { cn } from "@/lib/utils"
 
 const STATUS_OPTIONS = [
@@ -16,6 +18,7 @@ const STATUS_OPTIONS = [
   { value: "draft", label: "Draft" },
   { value: "scheduled", label: "Scheduled" },
   { value: "sending", label: "Sending" },
+  { value: "paused", label: "Paused" },
   { value: "sent", label: "Sent" },
   { value: "cancelled", label: "Cancelled" },
 ] as const
@@ -29,6 +32,7 @@ function statusTone(status: string): "green" | "amber" | "red" | "blue" | "gray"
       return "blue"
     case "cancelled":
       return "red"
+    case "paused":
     case "draft":
       return "amber"
     default:
@@ -53,6 +57,7 @@ export function NewslettersClient({ rows }: { rows: MarketingNewsletterListRow[]
   const [statusFilter, setStatusFilter] = useState("")
   const [audienceFilter, setAudienceFilter] = useState("")
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  useRefreshWhileSending(rows.some((row) => newsletterSendControl(row.status) === "stop"))
 
   const audiences = useMemo(() => {
     const map = new Map<string, string>()
@@ -167,17 +172,27 @@ export function NewslettersClient({ rows }: { rows: MarketingNewsletterListRow[]
                   </td>
                   <td className="p-3">{row.audienceName ?? "—"}</td>
                   <td className="p-3">
-                    <StatusPill tone={statusTone(row.status)}>{row.status}</StatusPill>
+                    <StatusPill tone={statusTone(row.status)}>{newsletterStatusLabel(row.status)}</StatusPill>
                   </td>
-                  <td className="p-3 text-right tabular-nums">{row.sent}</td>
+                  <td className="p-3 text-right tabular-nums">
+                    {row.pending > 0 ? `${row.sent} / ${row.sent + row.pending + row.failed}` : row.sent}
+                  </td>
                   <td className="p-3 text-right tabular-nums">{row.clicks}</td>
                   <td className="p-3 text-right tabular-nums">{row.enquiries}</td>
                   <td className="p-3 text-right tabular-nums">{row.bookings}</td>
-                  <td className="p-3 text-right">
+                  <td className="whitespace-nowrap p-3 text-right">
+                    <span className="mr-1 inline-block align-middle">
+                      <NewsletterSendButton
+                        newsletterId={row.id}
+                        name={row.name}
+                        status={row.status}
+                        size="sm"
+                      />
+                    </span>
                     <button
                       type="button"
-                      disabled={busy || row.status === "sending"}
-                      title={row.status === "sending" ? "Wait until the send finishes" : "Delete newsletter"}
+                      disabled={busy || newsletterSendControl(row.status) === "stop"}
+                      title={newsletterSendControl(row.status) === "stop" ? "Stop sending before deleting" : "Delete newsletter"}
                       onClick={() => onDelete(row)}
                       className={cn(
                         "inline-flex h-8 w-8 items-center justify-center rounded-md border border-transparent text-slate-400 hover:border-red-200 hover:bg-red-50 hover:text-red-600 disabled:opacity-40",

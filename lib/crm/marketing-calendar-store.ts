@@ -12,6 +12,7 @@ import {
 } from "@/lib/crm/marketing-calendar"
 import { isDirectClientAccount, thankYouDue } from "@/lib/operations/fulfilment"
 import { isBookedDealStage } from "@/lib/crm/marketing-audience"
+import { isDeliveredRecipientStatus } from "@/lib/crm/marketing-newsletter-status"
 import { parseAccountKinds } from "@/lib/crm/account-kinds"
 
 export async function loadMarketingCalendar(now = new Date()): Promise<{
@@ -76,13 +77,21 @@ async function loadNewsletterStats(): Promise<
   const map = new Map<string, { sent: number; clicks: number; enquiries: number; bookings: number }>()
   if (!admin) return map
   const [{ data: recipients }, { data: attributions }] = await Promise.all([
-    admin.from("marketing_newsletter_recipients").select("newsletter_id, status, first_clicked_at"),
-    admin.from("marketing_attributions").select("newsletter_id, kind"),
+    fetchAllRows<{ newsletter_id: string; status: string; first_clicked_at: string | null }>((from, to) =>
+      admin
+        .from("marketing_newsletter_recipients")
+        .select("newsletter_id, status, first_clicked_at")
+        .order("id")
+        .range(from, to),
+    ),
+    fetchAllRows<{ newsletter_id: string; kind: string }>((from, to) =>
+      admin.from("marketing_attributions").select("newsletter_id, kind").order("id").range(from, to),
+    ),
   ])
-  for (const row of recipients ?? []) {
+  for (const row of recipients) {
     const id = String(row.newsletter_id)
     const current = map.get(id) ?? { sent: 0, clicks: 0, enquiries: 0, bookings: 0 }
-    if (row.status === "sent") current.sent += 1
+    if (isDeliveredRecipientStatus(row.status)) current.sent += 1
     if (row.first_clicked_at) current.clicks += 1
     map.set(id, current)
   }

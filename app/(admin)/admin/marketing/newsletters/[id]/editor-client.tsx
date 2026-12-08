@@ -2,12 +2,16 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react"
 import { toast } from "sonner"
+import { saveMarketingNewsletter, sendNewsletterTest } from "@/app/(admin)/admin/marketing/actions"
 import {
-  saveMarketingNewsletter,
-  scheduleMarketingNewsletter,
-  sendMarketingNewsletterNow,
-  sendNewsletterTest,
-} from "@/app/(admin)/admin/marketing/actions"
+  NewsletterSendButton,
+  useRefreshWhileSending,
+} from "@/app/(admin)/admin/marketing/newsletters/send-control"
+import {
+  newsletterProgressPercent,
+  newsletterSendControl,
+  newsletterStatusLabel,
+} from "@/lib/crm/marketing-newsletter-status"
 import {
   isBakedHeadlineHero,
   isDarkNewsletter,
@@ -32,7 +36,6 @@ export function NewsletterEditorClient({
   const [audienceId, setAudienceId] = useState(newsletter.audienceId ?? "")
   const [body, setBody] = useState<NewsletterBody>(newsletter.body)
   const [mobile, setMobile] = useState(false)
-  const [confirm, setConfirm] = useState(false)
   const [ignoreCap, setIgnoreCap] = useState(newsletter.ignoreFrequencyCap)
   // Preview HTML must be built on the client only — SSR uses a different origin and
   // srcDoc iframes cannot load relative images without a matching base href.
@@ -445,67 +448,97 @@ export function NewsletterEditorClient({
         {newsletter.sampleNames.length > 0 ? (
           <p className="text-[11px] text-muted-foreground">Sample: {newsletter.sampleNames.slice(0, 6).join(", ")}</p>
         ) : null}
-        <label className="flex items-center gap-2 text-[12px]">
-          <input type="checkbox" checked={ignoreCap} onChange={(event) => setIgnoreCap(event.target.checked)} />
-          Ignore 14-day frequency cap
-        </label>
-        {!confirm ? (
-          <button type="button" className="h-9 rounded-md bg-primary px-4 text-[12px] font-semibold text-white" onClick={() => setConfirm(true)}>
-            Send to audience
-          </button>
-        ) : (
-          <div className="space-y-2 rounded-lg border border-primary/40 bg-red-50 p-3">
-            <p className="text-[12px] font-semibold">
-              You are about to email {newsletter.audienceCount} {newsletter.audienceCount === 1 ? "person" : "people"} from
-              sales@zk-sports.com. Replies go to sales@ — log them as enquiries.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={pending}
-                className="h-9 rounded-md bg-primary px-3 text-[12px] font-semibold text-white"
-                onClick={() =>
-                  start(async () => {
-                    await persistDraft(false)
-                    const result = await sendMarketingNewsletterNow({
-                      newsletterId: newsletter.id,
-                      ignoreFrequencyCap: ignoreCap,
-                    })
-                    result.ok ? toast.success(result.message) : toast.error(result.message)
-                    setConfirm(false)
-                  })
-                }
-              >
-                Send now
-              </button>
-              <button
-                type="button"
-                disabled={pending}
-                className="h-9 rounded-md border px-3 text-[12px]"
-                onClick={() =>
-                  start(async () => {
-                    const when = new Date()
-                    when.setUTCHours(6, 30, 0, 0)
-                    if (when.getTime() < Date.now()) when.setUTCDate(when.getUTCDate() + 1)
-                    const result = await scheduleMarketingNewsletter({
-                      newsletterId: newsletter.id,
-                      scheduledAt: when.toISOString(),
-                      ignoreFrequencyCap: ignoreCap,
-                    })
-                    result.ok ? toast.success(result.message) : toast.error(result.message)
-                    setConfirm(false)
-                  })
-                }
-              >
-                Schedule next Dubai morning
-              </button>
-              <button type="button" className="h-9 rounded-md border px-3 text-[12px]" onClick={() => setConfirm(false)}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        )}
+        <SendStatusCard
+          newsletter={newsletter}
+          ignoreCap={ignoreCap}
+          onIgnoreCapChange={setIgnoreCap}
+          beforeStart={async () => {
+            const saved = await persistDraft(false)
+            if (!saved.ok) toast.error(saved.message)
+            return saved.ok
+          }}
+        />
       </div>
+    </div>
+  )
+}
+
+function SendStatusCard({
+  newsletter,
+  ignoreCap,
+  onIgnoreCapChange,
+  beforeStart,
+}: {
+  newsletter: MarketingNewsletterDetail
+  ignoreCap: boolean
+  onIgnoreCapChange: (value: boolean) => void
+  beforeStart: () => Promise<boolean>
+}) {
+  const control = newsletterSendControl(newsletter.status)
+  useRefreshWhileSending(control === "stop")
+  const total = newsletter.sent + newsletter.pending + newsletter.failed
+  const percent = newsletterProgressPercent(newsletter.sent, newsletter.pending, newsletter.failed)
+  const people = (count: number) => `${count} ${count === 1 ? "person" : "people"}`
+
+  return (
+    <div className="space-y-3 rounded-xl border p-4">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-[13px] font-semibold">{newsletterStatusLabel(newsletter.status)}</p>
+        {control !== "start" && total > 0 ? (
+          <p className="text-[12px] tabular-nums text-muted-foreground">
+            {newsletter.sent} of {total} sent
+          </p>
+        ) : null}
+      </div>
+
+      {control === "start" ? (
+        <>
+          <p className="text-[12px] text-muted-foreground">
+            Sends to {people(newsletter.audienceCount)} from sales@zk-sports.com, starting straight away. Replies go to
+            sales@ — log them as enquiries.
+          </p>
+          <label className="flex items-center gap-2 text-[12px]">
+            <input type="checkbox" checked={ignoreCap} onChange={(event) => onIgnoreCapChange(event.target.checked)} />
+            Ignore 14-day frequency cap
+          </label>
+        </>
+      ) : null}
+
+      {control !== "start" && total > 0 ? (
+        <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+          <div
+            className={cn("h-full rounded-full", control === "resume" ? "bg-amber-500" : "bg-primary")}
+            style={{ width: `${percent}%` }}
+          />
+        </div>
+      ) : null}
+
+      {control === "stop" ? (
+        <p className="text-[12px] text-muted-foreground">
+          Sending in the background, about 60 a minute. {people(newsletter.pending)} left. This page updates every 10
+          seconds.
+        </p>
+      ) : null}
+      {control === "resume" ? (
+        <p className="text-[12px] text-muted-foreground">
+          Stopped. {people(newsletter.pending)} not yet emailed. Resume carries on from where it stopped.
+        </p>
+      ) : null}
+      {control === "none" ? (
+        <p className="text-[12px] text-muted-foreground">
+          Sent to {people(newsletter.sent)}
+          {newsletter.sentAt ? ` on ${new Date(newsletter.sentAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}` : ""}.
+        </p>
+      ) : null}
+
+      <NewsletterSendButton
+        newsletterId={newsletter.id}
+        name={newsletter.name}
+        status={newsletter.status}
+        ignoreFrequencyCap={ignoreCap}
+        confirmText={`Start sending to ${people(newsletter.audienceCount)} now? You can stop at any time.`}
+        beforeStart={beforeStart}
+      />
     </div>
   )
 }

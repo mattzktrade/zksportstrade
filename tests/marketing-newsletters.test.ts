@@ -12,7 +12,24 @@ import {
   resolveNewsletterHeroUrl,
   withUtm,
 } from "../lib/crm/marketing-newsletter-html"
-import { emailFromUnsubscribeToken, marketingUnsubscribeToken } from "../lib/crm/marketing-unsubscribe"
+import {
+  NEWSLETTER_SEND_GAP_MS,
+  NEWSLETTER_TICK_BUDGET,
+  NEWSLETTER_TICK_DEADLINE_MS,
+  newsletterSendOutcome,
+  splitTickBudget,
+} from "../lib/crm/marketing-newsletter-process"
+import {
+  isDeliveredRecipientStatus,
+  newsletterProgressPercent,
+  newsletterSendControl,
+} from "../lib/crm/marketing-newsletter-status"
+import { isRetryableResendError } from "../lib/email/send-marketing-newsletter"
+import {
+  emailFromUnsubscribeToken,
+  marketingUnsubscribeToken,
+  marketingUnsubscribeUrl,
+} from "../lib/crm/marketing-unsubscribe"
 
 describe("newsletter render", () => {
   it("renders the supplied ZK thank-you template with hosted assets", () => {
@@ -331,14 +348,91 @@ describe("abu dhabi drafts", () => {
 })
 
 describe("send path", () => {
-  it("processes newsletters from the integration cron in the Dubai window", () => {
+  it("sends from the integration cron at any time of day, paced and claimed", () => {
     const cron = readFileSync("lib/integrations/run-integration-cron.ts", "utf8")
     assert.match(cron, /processMarketingNewsletters/)
     const process = readFileSync("lib/crm/marketing-newsletter-process.ts", "utf8")
-    assert.match(process, /isNewsletterSendWindow/)
-    assert.match(process, /ignoreWindow/)
+    assert.doesNotMatch(process, /isNewsletterSendWindow/)
+    assert.match(process, /marketingUnsubscribeUrl\(origin, row\.email\)/)
+    assert.match(process, /\.update\(\{ status: "sending", claimed_at/)
+    assert.match(process, /\.eq\("status", "queued"\)\s*\.select\("id"\)/)
+    assert.match(process, /idempotencyKey: `newsletter-\$\{row\.id\}`/)
+    assert.match(process, /\.eq\("status", "sending"\)\s*\.lt\("claimed_at"/)
+    assert.equal(NEWSLETTER_SEND_GAP_MS >= 500, true)
+    assert.equal(NEWSLETTER_TICK_DEADLINE_MS < 60_000, true)
     const send = readFileSync("lib/email/send-marketing-newsletter.ts", "utf8")
     assert.match(send, /List-Unsubscribe/)
+    assert.match(send, /List-Unsubscribe-Post/)
+  })
+
+  it("puts rate-limited and quota sends back in the queue instead of failing them", () => {
+    assert.equal(newsletterSendOutcome({ ok: true, id: "x" }), "sent")
+    assert.equal(
+      newsletterSendOutcome({
+        ok: false,
+        error: "Too many requests",
+        retryable: isRetryableResendError({ name: "rate_limit_exceeded", message: "Too many requests" }),
+      }),
+      "requeue",
+    )
+    assert.equal(isRetryableResendError({ name: "validation_error", message: "You have reached your daily quota" }), true)
+    assert.equal(isRetryableResendError({ name: "validation_error", message: "Invalid `to` field" }), false)
+    assert.equal(newsletterSendOutcome({ ok: false, skipped: "email_not_configured" }), "requeue")
+    assert.equal(newsletterSendOutcome({ ok: false, skipped: "no_email" }), "skipped")
+    assert.equal(newsletterSendOutcome({ ok: false, error: "Invalid `to` field", retryable: false }), "failed")
+  })
+
+  it("shares each cron tick across every newsletter that is sending", () => {
+    assert.equal(splitTickBudget(NEWSLETTER_TICK_BUDGET, 0), 0)
+    assert.equal(splitTickBudget(70, 1), 70)
+    assert.equal(splitTickBudget(70, 6), 12)
+    assert.equal(splitTickBudget(5, 10), 1)
+  })
+
+  it("skips people already queued for another newsletter unless the cap is ignored", () => {
+    const process = readFileSync("lib/crm/marketing-newsletter-process.ts", "utf8")
+    assert.match(process, /\.in\("status", \["queued", "sending"\]\)\s*\.neq\("newsletter_id"/)
+    assert.match(process, /input\.ignoreFrequencyCap\s*\?\s*new Set<string>\(\)/)
+  })
+
+  it("offers one Start, Stop or Resume control per newsletter", () => {
+    assert.equal(newsletterSendControl("draft"), "start")
+    assert.equal(newsletterSendControl("sending"), "stop")
+    assert.equal(newsletterSendControl("scheduled"), "stop")
+    assert.equal(newsletterSendControl("paused"), "resume")
+    assert.equal(newsletterSendControl("sent"), "none")
+    assert.equal(newsletterProgressPercent(0, 0), 0)
+    assert.equal(newsletterProgressPercent(25, 75), 25)
+    assert.equal(newsletterProgressPercent(99, 0, 1), 100)
+    const migration = readFileSync("supabase/migrations/20261208110000_marketing_newsletter_start_stop.sql", "utf8")
+    assert.match(migration, /'paused'/)
+    assert.match(migration, /'queued', 'sending', 'sent'/)
+    const editor = readFileSync("app/(admin)/admin/marketing/newsletters/[id]/editor-client.tsx", "utf8")
+    assert.doesNotMatch(editor, /Schedule next Dubai morning|sendMarketingNewsletterNow/)
+    assert.match(editor, /NewsletterSendButton/)
+    const list = readFileSync("app/(admin)/admin/marketing/newsletters/newsletters-client.tsx", "utf8")
+    assert.match(list, /NewsletterSendButton/)
+    assert.match(list, /value: "paused"/)
+  })
+})
+
+describe("results tracking", () => {
+  it("counts a click as an open and keeps unsubscribes counted as sent", () => {
+    const click = readFileSync("app/api/marketing/t/c/[token]/route.ts", "utf8")
+    assert.match(click, /opened_at: data\.opened_at \?\? now/)
+    const unsub = readFileSync("lib/crm/marketing-unsub-store.ts", "utf8")
+    assert.doesNotMatch(unsub, /status: "unsubscribed"/)
+    assert.match(unsub, /\.eq\("status", "queued"\)/)
+    assert.equal(isDeliveredRecipientStatus("sent"), true)
+    assert.equal(isDeliveredRecipientStatus("unsubscribed"), true)
+    assert.equal(isDeliveredRecipientStatus("queued"), false)
+  })
+
+  it("reads every recipient row for stats instead of stopping at 1,000", () => {
+    for (const file of ["lib/crm/marketing-newsletters-store.ts", "lib/crm/marketing-calendar-store.ts"]) {
+      const source = readFileSync(file, "utf8")
+      assert.match(source, /fetchAllRows<\{ newsletter_id: string; status: string/, file)
+    }
   })
 })
 
@@ -347,5 +441,15 @@ describe("unsubscribe tokens", () => {
     const token = marketingUnsubscribeToken("Sam@Example.com")
     assert.equal(emailFromUnsubscribeToken(token), "sam@example.com")
     assert.equal(emailFromUnsubscribeToken("nope"), null)
+  })
+
+  it("puts a signed token on test and live unsubscribe links", () => {
+    const url = marketingUnsubscribeUrl("https://zk-sports.trade", "Matt@zk-sports.com")
+    assert.match(url, /^https:\/\/zk-sports\.trade\/api\/marketing\/unsubscribe\?t=/)
+    const token = new URL(url).searchParams.get("t")
+    assert.equal(emailFromUnsubscribeToken(token), "matt@zk-sports.com")
+    const testSend = readFileSync("app/(admin)/admin/marketing/actions.ts", "utf8")
+    assert.match(testSend, /marketingUnsubscribeUrl\(origin, to\)/)
+    assert.doesNotMatch(testSend, /unsubscribeUrl: `\$\{origin\}\/unsubscribe\/marketing`/)
   })
 })

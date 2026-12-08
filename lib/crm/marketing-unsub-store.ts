@@ -16,8 +16,14 @@ export async function unsubscribeMarketingEmail(emailOrToken: string): Promise<{
   await admin.from("crm_contacts").update({ unsubscribed_at: now, unsubscribed_reason: "unsubscribe" }).ilike("email", email)
   await admin
     .from("marketing_newsletter_recipients")
-    .update({ status: "unsubscribed", unsubscribed_at: now })
+    .update({ unsubscribed_at: now })
     .eq("email", email)
     .eq("status", "sent")
+    .is("unsubscribed_at", null)
+  await admin
+    .from("marketing_newsletter_recipients")
+    .update({ status: "skipped", skip_reason: "suppressed", claimed_at: null })
+    .eq("email", email)
+    .eq("status", "queued")
   return { ok: true, email }
 }
