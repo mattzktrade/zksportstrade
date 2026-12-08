@@ -1,19 +1,13 @@
 import Link from "next/link"
-import nextDynamic from "next/dynamic"
 import { requireAdmin } from "@/lib/admin/require-admin"
 import { toAdminPlaceOrderPackageOptions } from "@/lib/admin/place-order"
 import { getCatalog } from "@/lib/catalog/queries"
 import { createClient } from "@/lib/supabase/server"
 import { checkoutDefaultsFromProfile } from "@/lib/types/checkout-addresses"
 import type { PortalProfile } from "@/lib/types/profile"
-import { PageLoadingSpinner } from "@/components/page-loading-spinner"
+import { PlaceOrderAdminClient } from "./place-order-admin-client"
 
 export const dynamic = "force-dynamic"
-
-const PlaceOrderAdminClient = nextDynamic(
-  () => import("./place-order-admin-client").then((m) => ({ default: m.PlaceOrderAdminClient })),
-  { loading: () => <PageLoadingSpinner /> },
-)
 
 const AGENT_ORDER_COLUMNS =
   "id, email, full_name, company_name, mobile, shipping_address_line1, shipping_address_line2, shipping_city, shipping_postcode, shipping_country, billing_address_line1, billing_address_line2, billing_city, billing_postcode, billing_country" as const

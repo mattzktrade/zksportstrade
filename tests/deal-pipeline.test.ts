@@ -378,7 +378,7 @@ test("sales nav and deals list keep enquiries off the later pipeline", () => {
   assert.match(dealsClient, /id: "form_expired"/)
   assert.match(dealsClient, /Form Expired/)
   assert.doesNotMatch(dealsClient, /id: "new_enquiry"/)
-  const enquiriesPage = readFileSync("app/(admin)/admin/enquiries/page.tsx", "utf8")
+  const enquiriesPage = readFileSync("app/(admin)/admin/enquiries/actions.ts", "utf8")
   assert.match(enquiriesPage, /isEnquiryPipelineStage/)
   const enquiriesClient = readFileSync("app/(admin)/admin/enquiries/enquiries-client.tsx", "utf8")
   assert.match(enquiriesClient, /Warm \/ Cold/)

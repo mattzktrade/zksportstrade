@@ -9,9 +9,10 @@ const WP_SIZE_SUFFIX = /-(\d+)x(\d+)(?=\.(jpe?g|png|webp|gif|avif)$)/i
 /** Shopify CDN `_300x300` before the extension. */
 const SHOPIFY_SIZE_SUFFIX = /_(\d+)x(\d+)?(?=\.(jpe?g|png|webp|gif)$)/i
 
-export type CatalogImageVariant = "thumb" | "card" | "hero"
+export type CatalogImageVariant = "list" | "thumb" | "card" | "hero"
 
 const VARIANT_MAX_WIDTH: Record<CatalogImageVariant, number> = {
+  list: 160,
   thumb: 640,
   card: 1280,
   hero: 1920,

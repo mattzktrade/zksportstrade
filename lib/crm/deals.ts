@@ -267,11 +267,30 @@ export async function getDealListRows(options?: {
   includeFinance?: boolean
 }): Promise<DealListRow[]> {
   noStore()
-  const supabase = await createClient()
   const ids = [...new Set((options?.ids ?? []).map((id) => id.trim()).filter(Boolean))]
   const stages = [...new Set((options?.stages ?? []).map((stage) => stage.trim()).filter(Boolean))]
   const summary = options?.summary === true
   const loadOrderFinance = shouldLoadDealOrderFinance(options)
+  const key = `deal-list:${summary ? "s" : "f"}:${loadOrderFinance ? "fin" : "n"}:${
+    ids.length > 0
+      ? `ids:${[...ids].sort().join(",")}`
+      : stages.length > 0
+        ? `st:${[...stages].sort().join(",")}`
+        : "all"
+  }`
+  return rememberTtl(key, ADMIN_READ_TTL_MS, () =>
+    loadDealListRows({ ids, stages, summary, loadOrderFinance }),
+  )
+}
+
+async function loadDealListRows(options: {
+  ids: string[]
+  stages: string[]
+  summary: boolean
+  loadOrderFinance: boolean
+}): Promise<DealListRow[]> {
+  const supabase = await createClient()
+  const { ids, stages, summary, loadOrderFinance } = options
   const lineItemsSelect = summary
     ? `deal_line_items(
         id, package_id, quantity, sourcing_mode, reservation_status, packages(name, race_id)
@@ -303,47 +322,67 @@ export async function getDealListRows(options?: {
   const enquiryNoRepliedNoLedger = enquiryNoReplied.replace("ledger_invoice_number, ", "")
   const baseNoLedger = baseSelect.replace("ledger_invoice_number, ", "")
 
-  async function load(select: string) {
-    let query = supabase.from("deals").select(select as never).order("reference", { ascending: false })
-    if (ids.length > 0) query = query.in("id", ids)
-    else if (stages.length > 0) query = query.in("stage", stages)
-    else query = query.limit(5000)
-    return query as unknown as Promise<{
-      data: Array<{
-        id: string
-        account_id: string | null
-        primary_contact_id: string | null
-        reference: string
-        stage: string
-        source: string | null
-        enquiry_stage?: string | null
-        enquiry_temperature?: string | null
-        enquiry_replied_at?: string | null
-        currency: string
-        total_amount: number | string | null
-        invoice_currency?: string | null
-        invoice_fx_rate?: number | string | null
-        invoice_total_amount?: number | string | null
-        expected_close_date: string | null
-        next_action: string | null
-        next_action_due_at: string | null
-        loss_reason: string | null
-        hold_expires_at: string | null
-        do_not_expire: boolean | null
-        notes: string | null
-        created_at: string
-        updated_at: string
-        created_by: string | null
-        owner_profile_id: string | null
-        race_id: string | null
-        order_id: string | null
-        ledger_invoice_number?: string | null
-        crm_accounts: unknown
-        crm_contacts: unknown
-        deal_line_items: unknown
-      }> | null
-      error: { message: string } | null
-    }>
+  type DealQueryRow = {
+    id: string
+    account_id: string | null
+    primary_contact_id: string | null
+    reference: string
+    stage: string
+    source: string | null
+    enquiry_stage?: string | null
+    enquiry_temperature?: string | null
+    enquiry_replied_at?: string | null
+    currency: string
+    total_amount: number | string | null
+    invoice_currency?: string | null
+    invoice_fx_rate?: number | string | null
+    invoice_total_amount?: number | string | null
+    expected_close_date: string | null
+    next_action: string | null
+    next_action_due_at: string | null
+    loss_reason: string | null
+    hold_expires_at: string | null
+    do_not_expire: boolean | null
+    notes: string | null
+    created_at: string
+    updated_at: string
+    created_by: string | null
+    owner_profile_id: string | null
+    race_id: string | null
+    order_id: string | null
+    ledger_invoice_number?: string | null
+    crm_accounts: unknown
+    crm_contacts: unknown
+    deal_line_items: unknown
+  }
+
+  async function load(select: string): Promise<{ data: DealQueryRow[] | null; error: { message: string } | null }> {
+    if (ids.length > 0) {
+      const rows: DealQueryRow[] = []
+      for (const chunk of chunkList(ids, 80)) {
+        const result = await supabase
+          .from("deals")
+          .select(select as never)
+          .in("id", chunk)
+          .order("reference", { ascending: false })
+        if (result.error) return { data: null, error: { message: result.error.message } }
+        rows.push(...((result.data ?? []) as unknown as DealQueryRow[]))
+      }
+      return { data: rows, error: null }
+    }
+    const paged = await fetchAllRows<DealQueryRow>((from, to) => {
+      let query = supabase
+        .from("deals")
+        .select(select as never)
+        .order("reference", { ascending: false })
+        .range(from, to)
+      if (stages.length > 0) query = query.in("stage", stages)
+      return query as unknown as Promise<{
+        data: DealQueryRow[] | null
+        error: { message: string; code?: string } | null
+      }>
+    })
+    return { data: paged.data, error: paged.error ? { message: paged.error.message } : null }
   }
 
   let data: Awaited<ReturnType<typeof load>>["data"] = null

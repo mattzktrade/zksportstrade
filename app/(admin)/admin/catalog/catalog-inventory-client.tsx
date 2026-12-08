@@ -10,13 +10,10 @@ import {
 import { fetchAdminCatalogList } from "@/app/(admin)/actions"
 import nextDynamic from "next/dynamic"
 import { PageLoadingSpinner } from "@/components/page-loading-spinner"
+import { InventoryWorkspace } from "@/components/admin/inventory-workspace"
 
 const CatalogNewPackage = nextDynamic(
   () => import("./catalog-new-package").then((m) => ({ default: m.CatalogNewPackage })),
-  { loading: () => <PageLoadingSpinner /> },
-)
-const InventoryWorkspace = nextDynamic(
-  () => import("@/components/admin/inventory-workspace").then((m) => ({ default: m.InventoryWorkspace })),
   { loading: () => <PageLoadingSpinner /> },
 )
 
@@ -27,19 +24,24 @@ export function CatalogInventoryClient({ races }: { races: AdminRaceOption[] }) 
   const [createOpen, setCreateOpen] = useState(false)
   const refreshPromise = useRef<Promise<AdminPackageRow[]> | null>(null)
   const lastRefreshAt = useRef(0)
+  const loadGen = useRef(0)
 
-  function requestFreshRows(): Promise<AdminPackageRow[]> {
-    if (refreshPromise.current) return refreshPromise.current
-    const request = fetchAdminCatalogList()
-    refreshPromise.current = request
-    void request.then(
-      () => {
-        if (refreshPromise.current === request) refreshPromise.current = null
-      },
-      () => {
-        if (refreshPromise.current === request) refreshPromise.current = null
-      },
-    )
+  function requestFreshRows(force = false): Promise<AdminPackageRow[]> {
+    if (refreshPromise.current && !force) return refreshPromise.current
+    const requestGen = ++loadGen.current
+    const request = fetchAdminCatalogList(force).then((fresh) => {
+      if (requestGen !== loadGen.current) return fresh
+      setListError(null)
+      if (fresh.length > 0) {
+        setRows(fresh)
+        writeCatalogClientCache(fresh, races)
+        lastRefreshAt.current = Date.now()
+      }
+      return fresh
+    })
+    refreshPromise.current = request.finally(() => {
+      if (refreshPromise.current === request) refreshPromise.current = null
+    })
     return request
   }
 
@@ -60,15 +62,8 @@ export function CatalogInventoryClient({ races }: { races: AdminRaceOption[] }) 
         return
       }
       try {
-        const fresh = await requestFreshRows()
-        if (!active) return
-        setListError(null)
-        if (fresh.length > 0) {
-          setRows(fresh)
-          writeCatalogClientCache(fresh, races)
-          lastRefreshAt.current = Date.now()
-        }
-        setListLoading(false)
+        await requestFreshRows()
+        if (active) setListLoading(false)
       } catch (error) {
         if (!active) return
         setListError(error instanceof Error ? error.message : "Inventory could not be loaded.")
@@ -90,17 +85,10 @@ export function CatalogInventoryClient({ races }: { races: AdminRaceOption[] }) 
 
   function handlePackageCreated() {
     clearCatalogClientCache()
-    setListLoading(true)
     setListError(null)
     lastRefreshAt.current = 0
-    void requestFreshRows()
-      .then((fresh) => {
-        if (fresh.length > 0) {
-          setRows(fresh)
-          writeCatalogClientCache(fresh, races)
-          lastRefreshAt.current = Date.now()
-        }
-      })
+    if (rows.length === 0) setListLoading(true)
+    void requestFreshRows(true)
       .catch((error) => {
         setListError(error instanceof Error ? error.message : "Inventory could not be loaded.")
       })

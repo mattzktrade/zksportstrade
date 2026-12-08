@@ -10,9 +10,9 @@ export const TICKETING_PACKAGE_COLUMNS =
 
 export const ADMIN_PACKAGE_COLUMNS = `${PACKAGE_COLUMNS}, zk_brochure_url, ${TICKETING_PACKAGE_COLUMNS}` as const
 
-/** Admin catalog list fields, including the client-facing assets used by the quick preview. */
+/** Admin catalog list fields. Description, gallery, and includes load when a row is opened. */
 export const CATALOG_LIST_PACKAGE_COLUMNS =
-  "id, race_id, name, circuit, location, country, country_code, event_date, date_range, trade_price, currency, total_capacity, is_enquiry, is_hidden, featured, sort_order, product_code, inventory_group_id, inventory_is_standalone, shell_parent_package_id, duration, salesforce_product_id, image, brochure_url, zk_brochure_url, guest_guide_url, description, gallery_images, includes, retail_price_multiplier, wix_retail_price, sell_on_trade_portal, sell_on_wix" as const
+  "id, race_id, name, circuit, location, country, country_code, event_date, date_range, trade_price, currency, total_capacity, is_enquiry, is_hidden, featured, sort_order, product_code, inventory_group_id, inventory_is_standalone, shell_parent_package_id, duration, salesforce_product_id, image, brochure_url, zk_brochure_url, guest_guide_url, retail_price_multiplier, wix_retail_price, sell_on_trade_portal, sell_on_wix" as const
 
 export const INVENTORY_COLUMNS = "package_id, qty_available, qty_held" as const
 

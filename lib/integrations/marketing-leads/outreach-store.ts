@@ -1,6 +1,7 @@
 import { phoneDigitVariants, phonesMatch } from "@/lib/assistant/phone"
 import { normalizeOutreachDelay } from "@/lib/integrations/marketing-leads/outreach-delay"
 import { createAdminClient } from "@/lib/supabase/admin"
+import { mapChunks } from "@/lib/supabase/fetch-all-rows"
 import { toMarketingOutreachSummary, missingOutreachRelation } from "@/lib/integrations/marketing-leads/outreach-labels"
 import {
   MARKETING_OUTREACH_SEQUENCE,
@@ -53,29 +54,28 @@ export async function listMarketingOutreachForDeals(dealIds: string[]): Promise<
   const enrollmentRows: Array<
     Pick<MarketingOutreachEnrollment, "id" | "deal_id" | "status" | "stop_reason" | "current_stage" | "next_stage_due_at">
   > = []
-  const chunkSize = 80
-  for (let i = 0; i < ids.length; i += chunkSize) {
-    const slice = ids.slice(i, i + chunkSize)
+  let outreachMissing = false
+  await mapChunks(ids, 80, async (slice) => {
+    if (outreachMissing) return
     const { data: enrollments, error } = await admin
       .from("marketing_outreach_enrollments")
       .select("id, deal_id, status, stop_reason, current_stage, next_stage_due_at")
       .in("deal_id", slice)
     if (error) {
-      if (missingOutreachRelation(error)) return empty
-      return empty
+      if (missingOutreachRelation(error)) outreachMissing = true
+      return
     }
     enrollmentRows.push(
       ...((enrollments ?? []) as Array<
         Pick<MarketingOutreachEnrollment, "id" | "deal_id" | "status" | "stop_reason" | "current_stage" | "next_stage_due_at">
       >),
     )
-  }
-  if (enrollmentRows.length === 0) return empty
+  })
+  if (outreachMissing || enrollmentRows.length === 0) return empty
 
   const dealIdsWithOutreach = enrollmentRows.map((row) => row.deal_id)
   const sendsByDeal = new Map<string, MarketingOutreachSend[]>()
-  for (let i = 0; i < dealIdsWithOutreach.length; i += chunkSize) {
-    const slice = dealIdsWithOutreach.slice(i, i + chunkSize)
+  await mapChunks(dealIdsWithOutreach, 80, async (slice) => {
     const { data: sends } = await admin
       .from("marketing_outreach_sends")
       .select(
@@ -88,7 +88,7 @@ export async function listMarketingOutreachForDeals(dealIds: string[]): Promise<
       list.push(send)
       sendsByDeal.set(send.deal_id, list)
     }
-  }
+  })
 
   const out: Record<string, MarketingOutreachSummary> = {}
   for (const row of enrollmentRows) {

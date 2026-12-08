@@ -30,7 +30,7 @@ export function CatalogImage({
   const resolvedSizes =
     sizes ??
     (fill
-      ? variant === "thumb"
+      ? variant === "list" || variant === "thumb"
         ? "64px"
         : variant === "hero"
           ? "100vw"

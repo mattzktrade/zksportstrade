@@ -2,6 +2,7 @@ import { requireAdmin } from "@/lib/admin/require-admin"
 import { getAdminCatalogListRows } from "@/lib/admin/queries"
 import { adminPackageSellable } from "@/lib/inventory/effective-availability"
 import { getSuppliers } from "@/lib/inventory/suppliers"
+import { AdminRouteShell } from "@/components/admin/admin-route-shell"
 import {
   InventoryWorkspace,
   type InventoryAvailabilityPresentation,
@@ -9,7 +10,15 @@ import {
 
 export const dynamic = "force-dynamic"
 
-export default async function InventorySalesListPage() {
+export default function InventorySalesListPage() {
+  return (
+    <AdminRouteShell>
+      <InventorySalesListBody />
+    </AdminRouteShell>
+  )
+}
+
+async function InventorySalesListBody() {
   await requireAdmin()
   const [rows, suppliers] = await Promise.all([
     getAdminCatalogListRows(),

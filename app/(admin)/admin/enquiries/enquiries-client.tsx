@@ -336,6 +336,7 @@ export function EnquiriesClient({
   initialCallList = false,
   initialEventId = "",
   initialSource = "",
+  onDataChanged,
 }: {
   deals: DealListRow[]
   convertedThisMonth: number
@@ -360,9 +361,14 @@ export function EnquiriesClient({
   initialCallList?: boolean
   initialEventId?: string
   initialSource?: string
+  onDataChanged?: () => void
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
+  function refreshBoard() {
+    onDataChanged?.()
+    router.refresh()
+  }
   const campaignOverride =
     initialEventId || initialSource
       ? {
@@ -585,7 +591,7 @@ export function EnquiriesClient({
         return
       }
       toast.success(result.message)
-      router.refresh()
+      refreshBoard()
     })
   }
 
@@ -606,7 +612,7 @@ export function EnquiriesClient({
       }
       toast.success(result.message)
       setCheckedIds([])
-      router.refresh()
+      refreshBoard()
     })
   }
 
@@ -628,7 +634,7 @@ export function EnquiriesClient({
           return
         }
         toast.success(result.message)
-        router.refresh()
+        refreshBoard()
         return
       }
       const result = await updateNativeDealWorkflow({
@@ -656,7 +662,7 @@ export function EnquiriesClient({
         return
       }
       toast.success(result.message)
-      router.refresh()
+      refreshBoard()
     })
   }
 
@@ -676,7 +682,7 @@ export function EnquiriesClient({
       toast.success(result.message)
       setShowLogNote(false)
       setLogNote("")
-      router.refresh()
+      refreshBoard()
     })
   }
 
@@ -689,7 +695,7 @@ export function EnquiriesClient({
         return
       }
       toast.success(result.message)
-      router.refresh()
+      refreshBoard()
     })
   }
 
@@ -715,7 +721,7 @@ export function EnquiriesClient({
       toast.success(result.message)
       setCheckedIds([])
       setBulkStage("")
-      router.refresh()
+      refreshBoard()
     })
   }
 
@@ -1467,7 +1473,7 @@ export function EnquiriesClient({
           onClose={() => setShowBulkUpload(false)}
           onImported={() => {
             setShowBulkUpload(false)
-            router.refresh()
+            refreshBoard()
           }}
         />
       ) : null}

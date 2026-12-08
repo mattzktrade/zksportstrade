@@ -2,6 +2,7 @@
 
 import type React from "react"
 import { NavLink } from "@/components/nav-link"
+import { usePendingAdminPath } from "@/components/pending-admin-path"
 import { usePathname, useRouter } from "next/navigation"
 import Image from "next/image"
 import {
@@ -332,6 +333,8 @@ export function AdminLayout({
   const visibleNavigation = navigationFor(canManageSettings)
   const adminJumpDestinations = jumpDestinationsFor(visibleNavigation)
   const pathname = usePathname()
+  const pendingPath = usePendingAdminPath()
+  const navPath = pendingPath ?? pathname
   const router = useRouter()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
@@ -408,8 +411,8 @@ export function AdminLayout({
 
         <nav className="no-scrollbar flex-1 overflow-y-auto overscroll-contain p-2.5 space-y-1">
           {visibleNavigation.map((item) => {
-            const isActive = item.href ? itemIsActive(pathname, item.href) : false
-            const childActive = item.children?.some((child) => itemIsActive(pathname, child.href)) ?? false
+            const isActive = item.href ? itemIsActive(navPath, item.href) : false
+            const childActive = item.children?.some((child) => itemIsActive(navPath, child.href)) ?? false
             const expanded = openGroups[item.name] ?? childActive
 
             if (item.children) {
@@ -430,7 +433,7 @@ export function AdminLayout({
                   {expanded ? (
                     <div className="mt-0.5 space-y-0.5">
                       {item.children.map((child) => {
-                        const active = itemIsActive(pathname, child.href)
+                        const active = itemIsActive(navPath, child.href)
                         const ChildIcon = child.icon
                         return (
                           <NavLink
@@ -524,7 +527,7 @@ export function AdminLayout({
               <Menu className="h-5 w-5" />
             </button>
             <p className="min-w-0 flex-1 truncate text-[13px] font-semibold text-slate-800 md:hidden">
-              {adminPageTitle(pathname)}
+              {adminPageTitle(navPath)}
             </p>
             <AdminJumpSearch destinations={adminJumpDestinations} />
             <ProfileMenu

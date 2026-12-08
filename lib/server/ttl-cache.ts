@@ -37,3 +37,10 @@ export async function rememberTtl<T>(key: string, ttlMs: number, load: () => Pro
 }
 
 export const ADMIN_READ_TTL_MS = 15_000
+
+/** Drop one key or every key that starts with the prefix (for mutation refreshes). */
+export function forgetTtl(keyOrPrefix: string): void {
+  for (const key of [...slots.keys()]) {
+    if (key === keyOrPrefix || key.startsWith(keyOrPrefix)) slots.delete(key)
+  }
+}

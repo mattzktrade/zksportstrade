@@ -8,6 +8,7 @@ import {
 import { dealStageCountsAsSold, dealStageIsUnsignedPipeline, dealStageReservesSellable } from "@/lib/crm/deal-types"
 import { classifySalesChannel } from "@/lib/orders/channel"
 import { fetchAllRows, mapChunks, POSTGREST_IN_FILTER_SIZE } from "@/lib/supabase/fetch-all-rows"
+import { isMissingRpcError } from "@/lib/supabase/missing-rpc"
 
 function addGuests(target: PackageSalesBreakdown, channel: string, guests: number): void {
   const qty = Math.max(0, Math.floor(guests))
@@ -115,9 +116,13 @@ async function loadBreakdownViaRpc(
   ids: string[],
 ): Promise<Map<string, PackageSalesBreakdown> | null> {
   const { data, error } = await supabase.rpc("package_sales_breakdown_batch", { p_package_ids: ids })
-  // The SQL always returns one row per requested id. An empty payload means the
-  // function is missing or failed closed — fall back to the paged TypeScript path.
-  if (error || !Array.isArray(data) || (ids.length > 0 && data.length === 0)) return null
+  if (isMissingRpcError(error) || (!error && !Array.isArray(data))) return null
+  if (error || !Array.isArray(data)) {
+    if (error) console.error("[package-sales-breakdown]", error.message)
+    const empty = new Map<string, PackageSalesBreakdown>()
+    for (const id of ids) empty.set(id, emptyPackageSalesBreakdown(id))
+    return empty
+  }
   const out = new Map<string, PackageSalesBreakdown>()
   for (const id of ids) out.set(id, emptyPackageSalesBreakdown(id))
   for (const raw of data as BreakdownRpcRow[]) {

@@ -3,7 +3,7 @@
 import { useEffect } from "react"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { CatalogImage } from "@/components/catalog-image"
-import { prefetchCatalogImages } from "@/lib/images/prefetch-catalog-image"
+import { prefetchCatalogImage } from "@/lib/images/prefetch-catalog-image"
 import { cn } from "@/lib/utils"
 
 export function PackageGallery({
@@ -27,13 +27,16 @@ export function PackageGallery({
 }) {
   const count = images.length
   const contain = new Set((containUrls ?? []).map((url) => url.trim()).filter(Boolean))
+  const current = count === 0 ? null : images[Math.min(Math.max(0, selectedIndex), count - 1)] ?? null
+  const nextIndex = count > 1 ? (selectedIndex === count - 1 ? 0 : selectedIndex + 1) : null
 
   useEffect(() => {
-    if (!warmCache || count === 0) return
-    prefetchCatalogImages(images, "card")
-  }, [warmCache, images, count])
+    if (!warmCache || !current) return
+    prefetchCatalogImage(current, "card")
+    if (nextIndex != null) prefetchCatalogImage(images[nextIndex], "card")
+  }, [warmCache, current, nextIndex, images])
 
-  if (count === 0) {
+  if (count === 0 || !current) {
     return (
       <div className={cn("relative rounded-xl overflow-hidden bg-muted", className ?? "aspect-[16/10]")}>
         <CatalogImage src={null} alt={alt} variant="card" fill className="object-cover" />
@@ -43,23 +46,15 @@ export function PackageGallery({
 
   return (
     <div className={cn("relative rounded-xl overflow-hidden group", className ?? "aspect-[16/10]")}>
-      {images.map((src, i) => (
-        <CatalogImage
-          key={`${i}-${src}`}
-          src={src}
-          alt={i === selectedIndex ? alt : ""}
-          variant="card"
-          fill
-          priority={i === 0}
-          loading={i <= 2 ? "eager" : "lazy"}
-          className={cn(
-            "transition-opacity duration-150",
-            contain.has(src) ? "object-contain bg-black" : "object-cover",
-            i === selectedIndex ? "opacity-100 z-10" : "opacity-0 z-0 pointer-events-none",
-          )}
-          aria-hidden={i !== selectedIndex}
-        />
-      ))}
+      <CatalogImage
+        src={current}
+        alt={alt}
+        variant="card"
+        fill
+        className={cn(
+          contain.has(current) ? "object-contain bg-black" : "object-cover",
+        )}
+      />
 
       {count > 1 ? (
         <>

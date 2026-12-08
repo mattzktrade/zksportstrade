@@ -22,6 +22,7 @@ import {
 } from "lucide-react"
 import {
   createNativeDeal,
+  fetchAdminCatalogCopy,
 } from "@/app/(admin)/actions"
 import {
   removeInventoryProduct,
@@ -59,7 +60,7 @@ import {
   convertInvoiceSalePrice,
   type DealInvoiceCurrency,
 } from "@/lib/crm/deal-invoice-currency"
-import { CatalogImage } from "@/components/catalog-image"
+import { toDisplayImageUrl } from "@/lib/images/display-image-url"
 import { PackageBrochureActions } from "@/components/admin/package-brochure-actions"
 import { PackageGuestGuideActions } from "@/components/admin/package-guest-guide-actions"
 import { PackageGallery } from "@/components/package-gallery"
@@ -173,12 +174,16 @@ function downloadRows(rows: AdminPackageRow[], sharedGroupIds: Set<string>): voi
 
 function ProductThumb({ row, large = false }: { row: AdminPackageRow; large?: boolean }) {
   if (row.image) {
+    const src = toDisplayImageUrl(row.image, { variant: large ? "card" : "list" })
     return (
-      <div
-        role="img"
-        aria-label={`${row.name} at ${row.race_name}`}
-        className={cn("shrink-0 bg-cover bg-center", large ? "h-[200px] w-full rounded-lg" : "h-11 w-16 rounded-md")}
-        style={{ backgroundImage: `url("${row.image.replaceAll('"', "%22")}")` }}
+      <img
+        src={src}
+        alt={`${row.name} at ${row.race_name}`}
+        width={large ? 320 : 64}
+        height={large ? 200 : 44}
+        loading="lazy"
+        decoding="async"
+        className={cn("shrink-0 object-cover", large ? "h-[200px] w-full rounded-lg" : "h-11 w-16 rounded-md")}
       />
     )
   }
@@ -388,7 +393,17 @@ export function InventoryWorkspace({
     today,
   ])
 
-  const selected = selectedId ? rows.find((row) => row.id === selectedId) ?? null : null
+  const [previewCopy, setPreviewCopy] = useState<{
+    id: string
+    description: string | null
+    gallery_images: string[]
+    includes: string[]
+  } | null>(null)
+  const selectedBase = selectedId ? rows.find((row) => row.id === selectedId) ?? null : null
+  const selected =
+    selectedBase && previewCopy?.id === selectedBase.id
+      ? { ...selectedBase, ...previewCopy }
+      : selectedBase
   const selectedImages = useMemo(() => {
     if (!selected) return []
     const raw = [
@@ -412,6 +427,28 @@ export function InventoryWorkspace({
   useEffect(() => {
     setGalleryIndex(0)
   }, [selectedId])
+  useEffect(() => {
+    if (!selectedId || !selectedBase) {
+      setPreviewCopy(null)
+      return
+    }
+    const hasCopy =
+      Boolean(selectedBase.description?.trim()) ||
+      (Array.isArray(selectedBase.gallery_images) && selectedBase.gallery_images.length > 0) ||
+      (Array.isArray(selectedBase.includes) && selectedBase.includes.length > 0)
+    if (hasCopy) {
+      setPreviewCopy(null)
+      return
+    }
+    let cancelled = false
+    void fetchAdminCatalogCopy(selectedId).then((copy) => {
+      if (cancelled || !copy) return
+      setPreviewCopy({ id: selectedId, ...copy })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [selectedId, selectedBase])
   useEffect(() => {
     setIsHidden(Boolean(selected?.is_hidden))
     setSellOnPortal(selected?.sell_on_trade_portal !== false)
@@ -812,7 +849,10 @@ export function InventoryWorkspace({
                         }
                         selectRow(row.id)
                       }}
-                      className={cn("cursor-pointer hover:bg-slate-50", selectedRow && "bg-red-50/60")}
+                      className={cn(
+                        "cursor-pointer [content-visibility:auto] [contain-intrinsic-size:0_56px] hover:bg-slate-50",
+                        selectedRow && "bg-red-50/60",
+                      )}
                     >
                       <td className="px-3 py-2.5">
                         <div className="font-medium text-[#3b3e44]">{row.race_name}</div>
@@ -952,7 +992,13 @@ export function InventoryWorkspace({
                           )}
                           aria-label={`View photo ${index + 1}`}
                         >
-                          <CatalogImage src={image} alt="" variant="thumb" fill className="object-cover" />
+                          <img
+                            src={toDisplayImageUrl(image, { variant: "list" })}
+                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                            className="absolute inset-0 h-full w-full object-cover"
+                          />
                         </button>
                       ))}
                     </div>

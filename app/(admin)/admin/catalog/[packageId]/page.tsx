@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation"
-import nextDynamic from "next/dynamic"
+import { PackageDetailClient } from "@/components/admin/package-detail-client"
 import { requireAdmin } from "@/lib/admin/require-admin"
 import {
   getAdminPackageById,
@@ -15,17 +15,11 @@ import { getFulfilmentBlocksWithUsage } from "@/lib/admin/fulfilment-blocks"
 import { parseAdminPackageTab } from "@/lib/admin/package-link"
 import { getPackageGuestList } from "@/lib/admin/package-guest-list"
 import { hasCmsPermission } from "@/lib/auth/permissions"
-import { PageLoadingSpinner } from "@/components/page-loading-spinner"
 import { AdminRouteShell } from "@/components/admin/admin-route-shell"
 import type { CostLayerRow } from "@/lib/admin/cost-layers"
 import type { LinkedInventoryPackage } from "@/lib/admin/linked-inventory"
 
 export const dynamic = "force-dynamic"
-
-const PackageDetailClient = nextDynamic(
-  () => import("@/components/admin/package-detail-client").then((m) => ({ default: m.PackageDetailClient })),
-  { loading: () => <PageLoadingSpinner /> },
-)
 
 type Props = {
   params: Promise<{ packageId: string }>
@@ -34,7 +28,7 @@ type Props = {
 
 export default function AdminPackageDetailPage({ params, searchParams }: Props) {
   return (
-    <AdminRouteShell fallback={<PageLoadingSpinner />}>
+    <AdminRouteShell>
       <PackageDetailBody params={params} searchParams={searchParams} />
     </AdminRouteShell>
   )

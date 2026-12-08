@@ -14,7 +14,7 @@ test("deal lists can attach stored invoices without calling Xero", () => {
   assert.equal(shouldLoadDealOrderFinance({ summary: true }), false)
   assert.equal(shouldLoadDealOrderFinance({ summary: true, includeFinance: true }), true)
   assert.equal(shouldLoadDealOrderFinance({}), true)
-  const page = readFileSync("app/(admin)/admin/deals/page.tsx", "utf8")
+  const page = readFileSync("app/(admin)/admin/deals/board-actions.ts", "utf8")
   assert.match(page, /getDealListRows\(\{ stages: DEAL_BOARD_STAGES, summary: true \}\)/)
   assert.match(page, /getDealListRows\(\{ ids: \[selectedId\] \}\)/)
   assert.doesNotMatch(page, /includeFinance: true/)

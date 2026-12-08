@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation"
 import { useEffect, useState } from "react"
+import { setPendingAdminPath } from "@/components/pending-admin-path"
 
 const STUCK_MS = 12_000
 
@@ -35,6 +36,7 @@ export function NavigationProgress() {
 
   useEffect(() => {
     setPendingHref(null)
+    setPendingAdminPath(null)
     setStuck(false)
   }, [pathname])
 
@@ -43,6 +45,7 @@ export function NavigationProgress() {
       if (!href.startsWith("/") || sameDocument(href)) return
       setStuck(false)
       setPendingHref(href)
+      setPendingAdminPath(href)
     }
 
     function onClick(event: MouseEvent) {

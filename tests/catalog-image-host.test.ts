@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import { canOptimizeCatalogImage } from "../lib/images/next-image-host"
+import { toDisplayImageUrl } from "../lib/images/display-image-url"
 
 describe("canOptimizeCatalogImage", () => {
   it("allows local and already-configured CDNs", () => {
@@ -27,5 +28,12 @@ describe("canOptimizeCatalogImage", () => {
       canOptimizeCatalogImage("https://example.com/gallery/photo.jpg"),
       false,
     )
+  })
+})
+
+describe("toDisplayImageUrl", () => {
+  it("sizes Wix list thumbs to 160px", () => {
+    const url = toDisplayImageUrl("https://static.wixstatic.com/media/abc123~mv2.jpg", { variant: "list" })
+    assert.match(url, /\/v1\/fill\/w_160,/)
   })
 })

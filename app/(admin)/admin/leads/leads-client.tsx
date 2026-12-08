@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
@@ -65,7 +65,8 @@ import {
   type StaffOption,
 } from "@/lib/crm/lead-types"
 import { bulkSetAccountTypes, fetchClientDirectoryPage } from "@/app/(admin)/admin/leads/actions"
-import { writeLeadsClientCache } from "@/lib/admin/leads-client-cache"
+import { readLeadsClientCache, writeLeadsClientCache } from "@/lib/admin/leads-client-cache"
+import { PageLoadingSkeleton } from "@/components/page-loading-skeleton"
 import { cn } from "@/lib/utils"
 import { usePersistedAdminFilters } from "@/lib/admin/use-persisted-admin-filters"
 import { isModifiedClick, openInNewTab, pageSearchProps } from "@/lib/browser/laptop-qol"
@@ -296,6 +297,9 @@ export function LeadsClient({
   const [clients, setClients] = useState(initialClients)
   const [staffOptions, setStaffOptions] = useState(initialStaffOptions)
   const [races, setRaces] = useState(initialRaces)
+  const [listLoading, setListLoading] = useState(initialClients.length === 0)
+  const lastRefreshAt = useRef(0)
+  const loadGen = useRef(0)
   const refreshPromise = useRef<Promise<{
     clients: ClientDirectoryRow[]
     staffOptions: StaffOption[]
@@ -344,25 +348,22 @@ export function LeadsClient({
   const [raceIds, setRaceIds] = useState<string[]>([])
   const [notes, setNotes] = useState("")
 
-  function requestFreshPage() {
-    if (refreshPromise.current) return refreshPromise.current
-    const request = fetchClientDirectoryPage().then((result) => {
+  function requestFreshPage(force = false) {
+    if (refreshPromise.current && !force) return refreshPromise.current
+    const requestGen = ++loadGen.current
+    const request = fetchClientDirectoryPage(force).then((result) => {
       if (!result.ok) throw new Error(result.message)
-      return {
+      const page = {
         clients: result.clients,
         staffOptions: result.staffOptions,
         races: result.races,
       }
+      if (requestGen === loadGen.current) applyDirectory(page)
+      return page
     })
-    refreshPromise.current = request
-    void request.then(
-      () => {
-        if (refreshPromise.current === request) refreshPromise.current = null
-      },
-      () => {
-        if (refreshPromise.current === request) refreshPromise.current = null
-      },
-    )
+    refreshPromise.current = request.finally(() => {
+      if (refreshPromise.current === request) refreshPromise.current = null
+    })
     return request
   }
 
@@ -375,7 +376,45 @@ export function LeadsClient({
     setStaffOptions(page.staffOptions)
     setRaces(page.races)
     writeLeadsClientCache(page.clients, page.staffOptions, page.races)
+    lastRefreshAt.current = Date.now()
   }
+
+  useLayoutEffect(() => {
+    const cached = readLeadsClientCache()
+    if (cached?.clients.length) {
+      setClients(cached.clients)
+      setStaffOptions(cached.staffOptions)
+      setRaces(cached.races)
+      setListLoading(false)
+      lastRefreshAt.current = cached.fetchedAt
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    async function loadFresh(force = false) {
+      if (!force && Date.now() - lastRefreshAt.current < 60_000) {
+        if (active) setListLoading(false)
+        return
+      }
+      try {
+        await requestFreshPage(force)
+        if (active) setListLoading(false)
+      } catch {
+        if (active) setListLoading(false)
+      }
+    }
+    void loadFresh()
+    function onVisible() {
+      if (document.visibilityState !== "visible") return
+      void loadFresh()
+    }
+    document.addEventListener("visibilitychange", onVisible)
+    return () => {
+      active = false
+      document.removeEventListener("visibilitychange", onVisible)
+    }
+  }, [])
 
   const q = query.trim().toLowerCase()
   const unassignedCount = clients.filter((client) => !client.owner_profile_id).length
@@ -451,7 +490,7 @@ export function LeadsClient({
       setSelectedIds(new Set())
       setBulkKind("")
       try {
-        applyDirectory(await requestFreshPage())
+        await requestFreshPage(true)
       } catch {
         /* optimistic type change stays */
       }
@@ -533,7 +572,7 @@ export function LeadsClient({
       )
       setSelectedIds(new Set())
       try {
-        applyDirectory(await requestFreshPage())
+        await requestFreshPage(true)
       } catch {
         /* optimistic interest change stays */
       }
@@ -637,7 +676,7 @@ export function LeadsClient({
         return
       }
       try {
-        applyDirectory(await requestFreshPage())
+        await requestFreshPage(true)
       } catch {
         /* keep current list */
       }
@@ -668,11 +707,23 @@ export function LeadsClient({
         ),
       )
       try {
-        applyDirectory(await requestFreshPage())
+        await requestFreshPage(true)
       } catch {
         /* optimistic owner change stays */
       }
     })
+  }
+
+  if (listLoading && clients.length === 0) {
+    return (
+      <div className="space-y-3">
+        <AdminPageHeader
+          title="Accounts"
+          description="Companies and people in one directory. A signed booking or order marks them as a client; cancelling every booking moves them back to a lead."
+        />
+        <PageLoadingSkeleton />
+      </div>
+    )
   }
 
   return (
@@ -1259,9 +1310,7 @@ export function LeadsClient({
           races={races}
           onClose={() => setShowBulkUpload(false)}
           onImported={() => {
-            void requestFreshPage()
-              .then(applyDirectory)
-              .catch(() => undefined)
+            void requestFreshPage(true).catch(() => undefined)
           }}
         />
       ) : null}

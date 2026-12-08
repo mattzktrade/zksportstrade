@@ -1,12 +1,6 @@
-import dynamic from "next/dynamic"
 import { requireAdmin } from "@/lib/admin/require-admin"
 import { getAdminAgentsWithOrderStats } from "@/lib/admin/queries"
-import { PageLoadingSpinner } from "@/components/page-loading-spinner"
-
-const AgentsAdminClient = dynamic(
-  () => import("./agents-admin-client").then((m) => ({ default: m.AgentsAdminClient })),
-  { loading: () => <PageLoadingSpinner /> },
-)
+import { AgentsAdminClient } from "./agents-admin-client"
 
 export default async function AdminAgentsPage({
   searchParams,

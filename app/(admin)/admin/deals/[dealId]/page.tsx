@@ -3,14 +3,8 @@ import { requireAdmin } from "@/lib/admin/require-admin"
 import { getDealDetailPageData } from "@/lib/crm/deal-detail"
 import { listCallAttemptsForDeals } from "@/lib/crm/call-attempts-store"
 import { hasCmsPermission, canSendNativeBookingForm, canSignNativeBookingForm } from "@/lib/auth/permissions"
-import nextDynamic from "next/dynamic"
 import { AdminRouteShell } from "@/components/admin/admin-route-shell"
-import { PageLoadingSpinner } from "@/components/page-loading-spinner"
-
-const DealDetailClient = nextDynamic(
-  () => import("./deal-detail-client").then((m) => ({ default: m.DealDetailClient })),
-  { loading: () => <PageLoadingSpinner /> },
-)
+import { DealDetailClient } from "./deal-detail-client"
 
 export const dynamic = "force-dynamic"
 

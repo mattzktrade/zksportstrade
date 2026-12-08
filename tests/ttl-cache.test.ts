@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { rememberTtl } from "../lib/server/ttl-cache"
+import { forgetTtl, rememberTtl } from "../lib/server/ttl-cache"
 
 test("rememberTtl returns the cached value within the ttl and shares in-flight loads", async () => {
   let loads = 0
@@ -15,4 +15,21 @@ test("rememberTtl returns the cached value within the ttl and shares in-flight l
   assert.equal(second, 1)
   assert.equal(await rememberTtl(key, 5_000, load), 1)
   assert.equal(loads, 1)
+})
+
+test("forgetTtl drops a key and prefix so the next read reloads", async () => {
+  let loads = 0
+  const prefix = `ttl-forget-${Date.now()}`
+  const key = `${prefix}:board`
+  await rememberTtl(key, 5_000, async () => {
+    loads += 1
+    return loads
+  })
+  forgetTtl(prefix)
+  const next = await rememberTtl(key, 5_000, async () => {
+    loads += 1
+    return loads
+  })
+  assert.equal(next, 2)
+  assert.equal(loads, 2)
 })

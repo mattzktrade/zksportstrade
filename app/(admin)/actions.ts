@@ -4098,14 +4098,44 @@ export async function listCrmCompanyOptions(): Promise<import("@/lib/crm/deals")
   return getCrmCompanyOptions()
 }
 
-export async function fetchAdminCatalogList(): Promise<import("@/lib/admin/queries").AdminPackageRow[]> {
+export async function fetchAdminCatalogList(force = false): Promise<import("@/lib/admin/queries").AdminPackageRow[]> {
   const gate = await requireAdminAction()
   if (!gate.ok) return []
+  if (force) {
+    const { forgetTtl } = await import("@/lib/server/ttl-cache")
+    forgetTtl("admin-catalog-list")
+  }
   // Linked inventory is healed by cron + package detail — not on every catalog list load
   // (portal-only reconcile ignored open SF pipeline and burned no SF API but still
   // corrupted sellable; full SF heal here burned TotalRequests).
   const { getAdminCatalogListRows } = await import("@/lib/admin/queries")
   return getAdminCatalogListRows()
+}
+
+export async function fetchAdminCatalogCopy(packageId: string): Promise<{
+  description: string | null
+  gallery_images: string[]
+  includes: string[]
+} | null> {
+  const gate = await requireAdminAction()
+  if (!gate.ok) return null
+  const id = packageId.trim()
+  if (!id) return null
+  const { data, error } = await gate.supabase
+    .from("packages")
+    .select("description, gallery_images, includes")
+    .eq("id", id)
+    .maybeSingle()
+  if (error || !data) return null
+  return {
+    description: typeof data.description === "string" ? data.description : null,
+    gallery_images: Array.isArray(data.gallery_images)
+      ? data.gallery_images.filter((item): item is string => typeof item === "string" && Boolean(item.trim()))
+      : [],
+    includes: Array.isArray(data.includes)
+      ? data.includes.filter((item): item is string => typeof item === "string" && Boolean(item.trim()))
+      : [],
+  }
 }
 
 export async function fetchAdminPackageForCatalogExpand(

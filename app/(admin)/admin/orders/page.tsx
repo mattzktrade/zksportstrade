@@ -1,15 +1,9 @@
 import Link from "next/link"
-import nextDynamic from "next/dynamic"
 import { requireAdmin } from "@/lib/admin/require-admin"
 import { getAllOrdersForAdmin } from "@/lib/orders/queries"
-import { PageLoadingSpinner } from "@/components/page-loading-spinner"
+import { OrdersAdminClient } from "./orders-admin-client"
 
 export const dynamic = "force-dynamic"
-
-const OrdersAdminClient = nextDynamic(
-  () => import("./orders-admin-client").then((m) => ({ default: m.OrdersAdminClient })),
-  { loading: () => <PageLoadingSpinner /> },
-)
 
 type Props = { searchParams: Promise<{ payment?: string; q?: string }> }
 

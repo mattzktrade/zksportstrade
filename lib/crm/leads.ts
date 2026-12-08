@@ -141,6 +141,10 @@ async function loadDirectoryAccounts(supabase: Awaited<ReturnType<typeof createC
 
 export const getClientDirectoryRows = cache(async (): Promise<ClientDirectoryRow[]> => {
   noStore()
+  return rememberTtl("client-directory-rows", ADMIN_READ_TTL_MS, loadClientDirectoryRows)
+})
+
+async function loadClientDirectoryRows(): Promise<ClientDirectoryRow[]> {
   const supabase = await createClient()
   const factsClient = createAdminClient() ?? supabase
   const [accountsRes, contactsRes] = await Promise.all([
@@ -223,7 +227,7 @@ export const getClientDirectoryRows = cache(async (): Promise<ClientDirectoryRow
   }).sort((a, b) => {
     return b.last_activity_at.localeCompare(a.last_activity_at) || a.name.localeCompare(b.name)
   })
-})
+}
 
 export async function getSalesStaffOptions(): Promise<StaffOption[]> {
   noStore()

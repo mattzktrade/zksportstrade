@@ -1,6 +1,7 @@
 import { unstable_noStore as noStore } from "next/cache"
 import { chunkList } from "@/lib/supabase/fetch-all-rows"
 import { createClient } from "@/lib/supabase/server"
+import { ADMIN_READ_TTL_MS, rememberTtl } from "@/lib/server/ttl-cache"
 import type {
   BookingFormAdminRow,
   BookingFormEventRow,
@@ -14,6 +15,13 @@ export async function getBookingFormsForDeals(): Promise<{
   events: BookingFormEventRow[]
 }> {
   noStore()
+  return rememberTtl("booking-forms-for-deals", ADMIN_READ_TTL_MS, loadBookingFormsForDeals)
+}
+
+async function loadBookingFormsForDeals(): Promise<{
+  forms: BookingFormAdminRow[]
+  events: BookingFormEventRow[]
+}> {
   const supabase = await createClient()
   const [{ data: forms, error }, { data: awaitingZkForms }] = await Promise.all([
     supabase

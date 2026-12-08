@@ -68,7 +68,7 @@ export async function bulkSetAccountTypes(input: {
   return { ok: true, message: `Updated the type on ${count}.`, updated }
 }
 
-export async function fetchClientDirectoryPage(): Promise<
+export async function fetchClientDirectoryPage(force = false): Promise<
   | {
       ok: true
       clients: ClientDirectoryRow[]
@@ -79,6 +79,10 @@ export async function fetchClientDirectoryPage(): Promise<
 > {
   const gate = await requireAdminAction()
   if (!gate.ok) return gate
+  if (force) {
+    const { forgetTtl } = await import("@/lib/server/ttl-cache")
+    forgetTtl("client-directory-rows")
+  }
   try {
     const [{ getClientDirectoryRows, getSalesStaffOptions }, { getAdminRaceOptions }] = await Promise.all([
       import("@/lib/crm/leads"),

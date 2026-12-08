@@ -741,8 +741,8 @@ test("saving a booking form draft stays on the enquiry until send or approval", 
   assert.match(sql, /perform public.mark_deal_awaiting_booking_form_send\(v_form.deal_id\)/)
   assert.doesNotMatch(sql, /perform public.mark_deal_awaiting_booking_form_send\(p_deal_id\)/)
   assert.match(sql, /Sent for approval to Ollie and Michel/)
-  const enquiriesPage = readFileSync("app/(admin)/admin/enquiries/page.tsx", "utf8")
-  assert.match(enquiriesPage, /getBookingFormsForDeals/)
+  const enquiriesBoard = readFileSync("app/(admin)/admin/enquiries/actions.ts", "utf8")
+  assert.match(enquiriesBoard, /getBookingFormsForDeals/)
   const approval = bookingFormHandoffStatus(
     { status: "draft" },
     [{ event_type: "ready_notified" }],

@@ -131,7 +131,7 @@ describe("dashboard booking-form approval links", () => {
     assert.equal(isAwaitingZkApprovalDeal("deal-3", ["deal-1"]), false)
     assert.equal(isAwaitingZkApprovalDeal("deal-1", new Set(["deal-1"])), true)
     assert.deepEqual(uniqueDealIds(["deal-1", " deal-1", "", "deal-2"]), ["deal-1", "deal-2"])
-    const dealsPage = readFileSync("app/(admin)/admin/deals/page.tsx", "utf8")
+    const dealsPage = readFileSync("app/(admin)/admin/deals/board-actions.ts", "utf8")
     assert.match(dealsPage, /listNativeBookingFormsAwaitingApprovalDealIds/)
     assert.match(dealsPage, /awaitingZkDealIds/)
     const dealsClient = readFileSync("app/(admin)/admin/deals/deals-client.tsx", "utf8")

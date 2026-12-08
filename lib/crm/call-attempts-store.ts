@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin"
+import { mapChunks } from "@/lib/supabase/fetch-all-rows"
 import {
   isCallOutcome,
   summarizeCallAttempts,
@@ -19,9 +20,9 @@ export async function listCallAttemptsForDeals(dealIds: string[]): Promise<Recor
   if (!admin) return out
 
   const rowsByDeal = new Map<string, EnquiryCallAttempt[]>()
-  const chunkSize = 80
-  for (let i = 0; i < ids.length; i += chunkSize) {
-    const slice = ids.slice(i, i + chunkSize)
+  let callTableMissing = false
+  await mapChunks(ids, 80, async (slice) => {
+    if (callTableMissing) return
     const { data, error } = await admin
       .from("enquiry_call_attempts")
       .select(
@@ -31,7 +32,8 @@ export async function listCallAttemptsForDeals(dealIds: string[]): Promise<Recor
       .order("created_at", { ascending: false })
     if (error) {
       if (!missingCallTable(error)) console.error("[call-attempts]", error.message)
-      return out
+      callTableMissing = true
+      return
     }
     for (const row of data ?? []) {
       if (!isCallOutcome(row.outcome)) continue
@@ -50,7 +52,8 @@ export async function listCallAttemptsForDeals(dealIds: string[]): Promise<Recor
       })
       rowsByDeal.set(String(row.deal_id), list)
     }
-  }
+  })
+  if (callTableMissing) return out
   const actorIds = [
     ...new Set([...rowsByDeal.values()].flat().map((row) => row.actor_profile_id).filter(Boolean)),
   ] as string[]

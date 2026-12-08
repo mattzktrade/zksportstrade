@@ -9,6 +9,7 @@ const VARIANT_LAYOUT: Record<
   CatalogImageVariant,
   { width: number; height: number; sizes: string }
 > = {
+  list: { width: 160, height: 106, sizes: "64px" },
   thumb: { width: 640, height: 422, sizes: "64px" },
   card: {
     width: 1280,

@@ -1,5 +1,6 @@
 import { DEAL_SOLD_STAGES } from "@/lib/crm/deal-types"
 import { convertInvoiceAmountToUsd } from "@/lib/crm/deal-invoice-currency"
+import { isMissingRpcError } from "@/lib/supabase/missing-rpc"
 
 /**
  * One rule set for "who booked, attended, enquired or is interested".
@@ -352,7 +353,7 @@ type QueryClient = {
   rpc?: (
     fn: string,
     args?: Record<string, unknown>,
-  ) => PromiseLike<{ data: unknown; error: { message: string } | null }>
+  ) => PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>
 }
 
 function one<T>(value: T | T[] | null | undefined): T | null {
@@ -378,15 +379,16 @@ type FactsPayload = {
 async function loadAccountFactsPayload(client: QueryClient): Promise<Omit<AccountFactsInput, "accounts"> | null> {
   if (typeof client.rpc !== "function") return null
   const { data, error } = await client.rpc("crm_account_facts_payload")
-  if (error || data == null || typeof data !== "object" || Array.isArray(data)) return null
-  const payload = data as FactsPayload
-  if (!Array.isArray(payload.deals) || !Array.isArray(payload.dealLines) || !Array.isArray(payload.orders)) {
-    return null
+  if (isMissingRpcError(error)) return null
+  if (error) throw new AccountFactsLoadError("account facts", error.message)
+  if (data == null || typeof data !== "object" || Array.isArray(data)) {
+    return { deals: [], dealLines: [], orders: [], tickets: [], interests: [] }
   }
+  const payload = data as FactsPayload
   return {
-    deals: payload.deals,
-    dealLines: payload.dealLines,
-    orders: payload.orders,
+    deals: Array.isArray(payload.deals) ? payload.deals : [],
+    dealLines: Array.isArray(payload.dealLines) ? payload.dealLines : [],
+    orders: Array.isArray(payload.orders) ? payload.orders : [],
     tickets: Array.isArray(payload.tickets) ? payload.tickets : [],
     interests: Array.isArray(payload.interests) ? payload.interests : [],
   }

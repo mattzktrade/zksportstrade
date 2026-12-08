@@ -280,6 +280,7 @@ export function DealsClient({
   awaitingZkDealIds = [],
   initialSelectedId = null,
   initialPipelineFilter = "",
+  onDataChanged,
 }: {
   deals: DealListRow[]
   currentProfileId: string
@@ -293,6 +294,7 @@ export function DealsClient({
   awaitingZkDealIds?: string[]
   initialSelectedId?: string | null
   initialPipelineFilter?: PipelineStageId | ""
+  onDataChanged?: () => void
 }) {
   const {
     packageOptions,
@@ -305,6 +307,10 @@ export function DealsClient({
   } = useDealWorkspaceOptions()
   const router = useRouter()
   const [pending, startTransition] = useTransition()
+  function refreshBoard() {
+    onDataChanged?.()
+    router.refresh()
+  }
   const [listState, setListState] = usePersistedAdminFilters("zk-admin-deals-filters-v1", {
     view: "all" as PipelineView,
     query: "",
@@ -630,7 +636,7 @@ export function DealsClient({
       }
       toast.success(result.message)
       setShowEdit(false)
-      router.refresh()
+      refreshBoard()
     })
   }
 
@@ -651,7 +657,7 @@ export function DealsClient({
         return
       }
       toast.success(result.message)
-      router.refresh()
+      refreshBoard()
     })
   }
 
@@ -664,7 +670,7 @@ export function DealsClient({
         return
       }
       toast.success(result.message)
-      router.refresh()
+      refreshBoard()
     })
   }
 
@@ -677,7 +683,7 @@ export function DealsClient({
         return
       }
       toast.success(result.message)
-      router.refresh()
+      refreshBoard()
     })
   }
 
@@ -694,7 +700,7 @@ export function DealsClient({
         return
       }
       toast.success(result.message)
-      router.refresh()
+      refreshBoard()
     })
   }
 
@@ -715,7 +721,7 @@ export function DealsClient({
       }
       toast.success(result.message)
       closePreview()
-      router.refresh()
+      refreshBoard()
     })
   }
 

@@ -21,6 +21,7 @@ import {
 import { usePersistedAdminFilters } from "@/lib/admin/use-persisted-admin-filters"
 import { pageSearchProps } from "@/lib/browser/laptop-qol"
 import { CatalogImageField } from "@/components/admin/catalog-image-field"
+import { toDisplayImageUrl } from "@/lib/images/display-image-url"
 
 export type NativeEventRow = {
   id: string
@@ -325,7 +326,15 @@ export function EventsClient({ events }: { events: NativeEventRow[] }) {
                 <tr className="hover:bg-slate-50">
                   <td className="px-4 py-3.5">
                     <Link href={adminEventPath(event.id)} className="flex items-center gap-3">
-                      <div className="h-12 w-16 rounded-md bg-cover bg-center" style={{ backgroundImage: `url("${event.image.replaceAll('"', "%22")}")` }} />
+                      <img
+                        src={toDisplayImageUrl(event.image, { variant: "list" })}
+                        alt=""
+                        width={64}
+                        height={48}
+                        loading="lazy"
+                        decoding="async"
+                        className="h-12 w-16 rounded-md object-cover"
+                      />
                       <div>
                         <p className="font-semibold hover:text-primary hover:underline">{event.name}</p>
                         <p className="text-xs text-slate-500">{event.short_name}</p>

@@ -1,18 +1,12 @@
-import nextDynamic from "next/dynamic"
 import { requireAdmin } from "@/lib/admin/require-admin"
 import { getCrmCompanyOptions } from "@/lib/crm/deals"
 import { getPurchaseOrderProductOptions, getPurchaseOrdersWithMeta } from "@/lib/admin/purchase-orders"
 import { isPurchaseOrderBuyPriceFilter } from "@/lib/admin/purchase-order-buy-price"
 import { isPurchaseOrderPaymentFilter } from "@/lib/admin/purchase-order-payment"
-import { PageLoadingSpinner } from "@/components/page-loading-spinner"
 import { AdminPageHeader } from "@/components/admin/admin-page-kit"
+import { PurchaseOrdersClient } from "./purchase-orders-client"
 
 export const dynamic = "force-dynamic"
-
-const PurchaseOrdersClient = nextDynamic(
-  () => import("./purchase-orders-client").then((m) => ({ default: m.PurchaseOrdersClient })),
-  { loading: () => <PageLoadingSpinner /> },
-)
 
 type Props = {
   searchParams: Promise<{ po?: string; payment?: string; buyPrice?: string }>

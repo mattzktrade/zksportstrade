@@ -1,6 +1,7 @@
 import { cache } from "react"
 import { createClient } from "@/lib/supabase/server"
-import { rememberTtl } from "@/lib/server/ttl-cache"
+import { ADMIN_READ_TTL_MS, rememberTtl } from "@/lib/server/ttl-cache"
+import { fetchAllRows } from "@/lib/supabase/fetch-all-rows"
 import { isOutstandingInvoiceStatus } from "@/lib/invoices/status"
 import type { PortalProfile } from "@/lib/types/profile"
 import {
@@ -575,6 +576,10 @@ export async function getAdminPackageById(packageId: string): Promise<AdminPacka
 export async function getAdminCatalogListRows(_options?: {
   includeSalesforceInventory?: boolean
 }): Promise<AdminPackageRow[]> {
+  return rememberTtl("admin-catalog-list", ADMIN_READ_TTL_MS, loadAdminCatalogListRows)
+}
+
+async function loadAdminCatalogListRows(): Promise<AdminPackageRow[]> {
   const supabase = await createClient()
   const [
     { data: races, error: re },
@@ -610,17 +615,13 @@ export async function getAdminCatalogListRows(_options?: {
     requires_booking_approval: false,
     image: p.image ?? null,
     tier: "",
-    includes: Array.isArray(p.includes)
-      ? p.includes.filter((item): item is string => typeof item === "string" && Boolean(item.trim()))
-      : [],
+    includes: [],
     featured: Boolean(p.featured),
     brochure_url: typeof p.brochure_url === "string" ? p.brochure_url : null,
     zk_brochure_url: typeof p.zk_brochure_url === "string" ? p.zk_brochure_url : null,
     guest_guide_url: typeof p.guest_guide_url === "string" ? p.guest_guide_url : null,
-    description: typeof p.description === "string" ? p.description : null,
-    gallery_images: Array.isArray(p.gallery_images)
-      ? p.gallery_images.filter((item): item is string => typeof item === "string" && Boolean(item.trim()))
-      : [],
+    description: null,
+    gallery_images: [],
     salesforce_product_family: null,
     retail_price_multiplier: p.retail_price_multiplier ?? null,
     wix_retail_price: p.wix_retail_price ?? null,
@@ -732,6 +733,58 @@ export type InventoryHoldRow = {
   created_at: string
   released_at: string | null
   expires_at: string | null
+}
+
+export async function getInventoryHoldPackageOptions(): Promise<InventoryPackageOption[]> {
+  const supabase = await createClient()
+  const [
+    { data: races, error: re },
+    packagesRes,
+    { data: inv, error: ie },
+  ] = await Promise.all([
+    supabase.from("races").select("id,name,season").order("event_date"),
+    fetchAllRows<{
+      id: string
+      race_id: string
+      name: string
+      circuit: string | null
+      date_range: string | null
+      location: string | null
+      shell_parent_package_id: string | null
+    }>((from, to) =>
+      supabase
+        .from("packages")
+        .select("id, race_id, name, circuit, date_range, location, shell_parent_package_id")
+        .order("id")
+        .range(from, to),
+    ),
+    supabase.from("package_inventory").select(INVENTORY_COLUMNS),
+  ])
+  if (re || ie || packagesRes.error) return []
+  const raceName = new Map(
+    (races ?? []).map((r: { id: string; name: string; season: number }) => [
+      r.id,
+      eventSeasonLabel(r.name, r.season),
+    ]),
+  )
+  const invBy = new Map((inv ?? []).map((i: DbInventory) => [i.package_id, i]))
+  return packagesRes.data
+    .filter((pkg) => !pkg.shell_parent_package_id && invBy.has(pkg.id))
+    .map((pkg) => {
+      const inventory = invBy.get(pkg.id)!
+      const available = Math.max(0, Number(inventory.qty_available ?? 0) - Number(inventory.qty_held ?? 0))
+      return {
+        id: pkg.id,
+        name: pkg.name,
+        race_name: raceName.get(pkg.race_id) ?? pkg.race_id,
+        circuit: pkg.circuit ?? "",
+        date_range: pkg.date_range ?? "",
+        location: pkg.location ?? "",
+        qty_available: Math.floor(available),
+        qty_held: Math.max(0, Math.floor(Number(inventory.qty_held ?? 0))),
+      }
+    })
+    .sort((a, b) => a.race_name.localeCompare(b.race_name) || a.name.localeCompare(b.name))
 }
 
 /** Packages that have an inventory row (required for holds). */
