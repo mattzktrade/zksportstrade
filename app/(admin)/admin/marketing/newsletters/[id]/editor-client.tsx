@@ -9,7 +9,7 @@ import {
   sendNewsletterTest,
 } from "@/app/(admin)/admin/marketing/actions"
 import {
-  NEWSLETTER_ASSET,
+  isBakedHeadlineHero,
   isDarkNewsletter,
   renderNewsletterHtml,
   type NewsletterBody,
@@ -202,18 +202,7 @@ export function NewsletterEditorClient({
               Kicker
               <input
                 value={hero && hero.type === "hero" ? hero.kicker ?? "" : ""}
-                onChange={(event) => {
-                  const next: { kicker: string; titleBelow: true; imageUrl?: string } = {
-                    kicker: event.target.value,
-                    titleBelow: true,
-                  }
-                  // Thank-you hero.jpg has the headline baked into the artwork — swap to a photo-only hero so edits show.
-                  const currentUrl = hero && hero.type === "hero" ? hero.imageUrl ?? "" : ""
-                  if (/\/newsletter\/hero\.jpg(?:\?|$)/i.test(currentUrl) && !/hero-enquired/i.test(currentUrl)) {
-                    next.imageUrl = NEWSLETTER_ASSET.heroEnquired
-                  }
-                  patch("hero", next)
-                }}
+                onChange={(event) => patch("hero", { kicker: event.target.value })}
                 className="mt-1 h-8 w-full rounded-md border px-2 text-[12px]"
                 placeholder="Abu Dhabi Grand Prix 2027"
               />
@@ -222,23 +211,17 @@ export function NewsletterEditorClient({
               Headline
               <input
                 value={hero && hero.type === "hero" ? hero.headline : ""}
-                onChange={(event) => {
-                  const next: { headline: string; titleBelow: true; imageUrl?: string } = {
-                    headline: event.target.value,
-                    titleBelow: true,
-                  }
-                  const currentUrl = hero && hero.type === "hero" ? hero.imageUrl ?? "" : ""
-                  if (/\/newsletter\/hero\.jpg(?:\?|$)/i.test(currentUrl) && !/hero-enquired/i.test(currentUrl)) {
-                    next.imageUrl = NEWSLETTER_ASSET.heroEnquired
-                  }
-                  patch("hero", next)
-                }}
+                onChange={(event) => patch("hero", { headline: event.target.value })}
                 className="mt-1 h-8 w-full rounded-md border px-2 text-[12px]"
               />
             </label>
-            {hero && hero.type === "hero" && !hero.titleBelow && /\/newsletter\/hero\.jpg(?:\?|$)/i.test(hero.imageUrl ?? "") ? (
+            {hero && hero.type === "hero" && !hero.titleBelow && isBakedHeadlineHero(hero.imageUrl) ? (
               <p className="text-[11px] text-amber-700">
-                This hero image has the headline baked in. Edit the headline to switch to a photo hero so your text shows in the preview.
+                This photo has the headline in the artwork. Paste a new Hero image URL and the kicker and headline will sit on the new picture in the same place.
+              </p>
+            ) : hero && hero.type === "hero" && !hero.titleBelow ? (
+              <p className="text-[11px] text-muted-foreground">
+                Kicker and headline stay on the photo. Change the URL to swap the picture.
               </p>
             ) : null}
           </>

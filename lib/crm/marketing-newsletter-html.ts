@@ -57,7 +57,7 @@ export type NewsletterHeroBlock = {
   imageUrl?: string
   headline: string
   kicker?: string
-  /** Render kicker + headline under the image (enquired layout). Thank-you art has text baked in. */
+  /** Render kicker + headline under the image (enquired / season-finale). Omit to sit them on the photo. */
   titleBelow?: boolean
 }
 export type NewsletterBodyBlock = { type: "body"; text: string }
@@ -156,6 +156,67 @@ export function resolveNewsletterHeroUrl(
   if (/\/images\/newsletter\/hero\.jpg(?:\?|$)/i.test(raw)) return assets.hero
   if (/^https?:\/\//i.test(raw)) return toDisplayImageUrl(raw, { variant: "hero" })
   return raw
+}
+
+/** Original thank-you JPEG already has kicker + headline in the pixels. */
+export function isBakedHeadlineHero(imageUrl: string | undefined): boolean {
+  const raw = imageUrl?.trim() ?? ""
+  if (!raw) return true
+  return /\/newsletter\/hero\.jpg(?:\?|$)/i.test(raw)
+}
+
+const HERO_OVERLAY_HEIGHT = 288
+
+function heroOverlayHtml(input: { heroUrl: string; kicker: string; headline: string }): string {
+  const src = escapeHtml(input.heroUrl)
+  const kicker = input.kicker
+    ? [
+        `<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 12px;">`,
+        `<tr>`,
+        `<td valign="middle" width="3" style="width:3px;padding:0;background-color:#f50000;font-size:0;line-height:0;">`,
+        `<div style="width:3px;height:12px;background-color:#f50000;line-height:12px;font-size:12px;">&nbsp;</div>`,
+        `</td>`,
+        `<td style="padding:0 0 0 10px;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:16px;font-weight:bold;letter-spacing:0.14em;text-transform:uppercase;color:#ffffff;">`,
+        escapeHtml(input.kicker),
+        `</td>`,
+        `</tr></table>`,
+      ].join("")
+    : ""
+  const headline = input.headline
+    ? `<p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:36px;line-height:40px;font-weight:bold;color:#ffffff;text-shadow:0 1px 10px rgba(0,0,0,0.55);">${escapeHtml(input.headline)}</p>`
+    : ""
+  const rule =
+    kicker || headline
+      ? `<div style="width:48px;height:4px;margin-top:14px;background-color:#f50000;line-height:4px;font-size:4px;">&nbsp;</div>`
+      : ""
+
+  return [
+    `<tr>`,
+    `<td class="hero-stage" background="${src}" bgcolor="#171717" width="640" height="${HERO_OVERLAY_HEIGHT}" valign="bottom" style="width:100%;max-width:640px;height:${HERO_OVERLAY_HEIGHT}px;background-color:#171717;background-image:url('${src}');background-repeat:no-repeat;background-position:center center;background-size:cover;">`,
+    `<!--[if gte mso 9]>`,
+    `<v:rect xmlns:v="urn:schemas-microsoft-com:vml" fill="true" stroke="false" style="width:640px;height:${HERO_OVERLAY_HEIGHT}px;">`,
+    `<v:fill type="frame" src="${src}" color="#171717" />`,
+    `<v:textbox inset="0,0,0,0">`,
+    `<![endif]-->`,
+    `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;height:${HERO_OVERLAY_HEIGHT}px;">`,
+    `<tr>`,
+    `<td class="hero-stage-pad" valign="bottom" style="padding:0 40px 32px;height:${HERO_OVERLAY_HEIGHT}px;">`,
+    `<table class="hero-copy" role="presentation" width="360" cellspacing="0" cellpadding="0" border="0" style="width:360px;max-width:360px;">`,
+    `<tr><td>`,
+    kicker,
+    headline,
+    rule,
+    `</td></tr></table>`,
+    `</td>`,
+    `</tr>`,
+    `</table>`,
+    `<!--[if gte mso 9]>`,
+    `</v:textbox>`,
+    `</v:rect>`,
+    `<![endif]-->`,
+    `</td>`,
+    `</tr>`,
+  ].join("")
 }
 
 function featureIcon(
@@ -426,6 +487,8 @@ export function renderNewsletterHtml(input: {
   const heroKicker = hero?.kicker ? applyMergeTags(hero.kicker, input.merge) : ""
   const heroHeadline = hero?.headline ? applyMergeTags(hero.headline, input.merge) : ""
   const showTitleBelow = Boolean(hero?.titleBelow && (heroKicker || heroHeadline))
+  const showHeroOverlay =
+    !showTitleBelow && !isBakedHeadlineHero(hero?.imageUrl) && Boolean(heroKicker || heroHeadline)
   const heroAlt = escapeHtml(
     [heroKicker, heroHeadline].filter(Boolean).join(" — ") || "Abu Dhabi Grand Prix — Thank you for joining us",
   )
@@ -562,6 +625,9 @@ export function renderNewsletterHtml(input: {
     .feature-copy { font-size: 15px !important; line-height: 21px !important; }
     .contact { display: block !important; width: 100% !important; border-right: 0 !important; padding: 5px 0 !important; }
     .cta { font-size: 18px !important; }
+    .hero-stage { height: 220px !important; }
+    .hero-stage-pad { height: 220px !important; padding: 0 24px 24px !important; }
+    .hero-copy { width: 100% !important; max-width: 100% !important; }
     .footer-logo { text-align: left !important; }
     .footer-logo a { display: block !important; }
     .footer-logo img { margin: 0 !important; max-width: 160px !important; width: 160px !important; }
@@ -586,11 +652,15 @@ export function renderNewsletterHtml(input: {
   </a>
 </td>
 </tr>
-<tr>
+${
+  showHeroOverlay
+    ? heroOverlayHtml({ heroUrl, kicker: heroKicker, headline: heroHeadline })
+    : `<tr>
 <td bgcolor="#171717" style="padding:0;line-height:0;font-size:0;">
   <img src="${escapeHtml(heroUrl)}" width="640" alt="${heroAlt}" style="display:block;width:100%;max-width:640px;height:auto;border:0;outline:none;text-decoration:none;">
 </td>
-</tr>
+</tr>`
+}
 <tr>
 <td class="body-pad" style="padding:19px 49px 25px;">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">

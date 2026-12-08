@@ -169,6 +169,35 @@ describe("newsletter render", () => {
     assert.match(rendered.html, /We hope you enjoyed the season with us/)
   })
 
+  it("keeps kicker and headline on the photo when staff paste a new thank-you hero URL", () => {
+    const catalog =
+      "https://static.wixstatic.com/media/abc123~mv2.jpg/v1/fill/w_800,h_500,al_c,q_80,usm_0.66_1.00_0.01,enc_avif,quality_auto/adgp-race-track.jpg"
+    const rendered = renderNewsletterHtml({
+      body: {
+        blocks: [
+          {
+            type: "hero",
+            kicker: "Abu Dhabi Grand Prix",
+            headline: "Thank you for joining us",
+            imageUrl: catalog,
+          },
+          { type: "body", text: "Hi {{first_name}}," },
+        ],
+      },
+      merge: { firstName: "Sam" },
+      origin: "https://zk-sports.trade",
+      token: null,
+      campaign: "ad-attended",
+      unsubscribeUrl: "https://zk-sports.trade/unsub",
+    })
+    assert.match(rendered.html, /background-image:url\('/)
+    assert.match(rendered.html, /wixstatic\.com/)
+    assert.match(rendered.html, /Thank you for joining us/)
+    assert.match(rendered.html, /ABU DHABI GRAND PRIX|Abu Dhabi Grand Prix/)
+    assert.doesNotMatch(rendered.html, /newsletter\/hero\.jpg/)
+    assert.match(rendered.html, /v:rect/)
+  })
+
   it("renders the Option B dark template without classic chrome", () => {
     for (const file of [
       "public/images/newsletter/hero-b-season.jpg",
