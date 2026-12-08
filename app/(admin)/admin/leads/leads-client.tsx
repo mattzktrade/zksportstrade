@@ -1256,9 +1256,9 @@ export function LeadsClient({
       {showBulkUpload ? (
         <AccountBulkUploadModal
           staffOptions={staffOptions}
+          races={races}
           onClose={() => setShowBulkUpload(false)}
           onImported={() => {
-            setShowBulkUpload(false)
             void requestFreshPage()
               .then(applyDirectory)
               .catch(() => undefined)

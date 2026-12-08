@@ -8,6 +8,7 @@ import {
   ACCOUNT_SOURCES,
   type AccountSource,
 } from "@/lib/crm/lead-types"
+import { normaliseBulkPhone, type PhoneStatus } from "@/lib/crm/phone-normalise"
 
 export const ACCOUNT_BULK_MAX_ROWS = 2000
 
@@ -42,6 +43,8 @@ export type BulkUploadDefaults = {
   accountTypes: AccountKind[]
   ownerProfileId: string | null
   staff?: BulkUploadStaff[]
+  /** ISO code used for local numbers on rows with no Country (e.g. AE). */
+  phoneCountry?: string | null
 }
 
 export type ParsedAccountBulkRow = {
@@ -49,7 +52,13 @@ export type ParsedAccountBulkRow = {
   accountName: string
   contactName: string
   email: string | null
+  /** Saved phone: +E.164 when certain, otherwise exactly as typed. */
   phone: string | null
+  phoneRaw: string | null
+  phoneStatus: PhoneStatus
+  phoneReason: string | null
+  /** Lines kept on the contact so nothing typed in the sheet is lost. */
+  contactNotes: string | null
   jobTitle: string | null
   accountTypes: AccountKind[]
   source: AccountSource
@@ -171,6 +180,22 @@ export function matchBulkUploadOwner(
   return { error: `Owner "${value}" is not a recognised staff member.` }
 }
 
+/** First row is headers; blank rows are dropped. Used for Excel uploads. */
+export function accountBulkRecordsFromMatrix(matrix: string[][]): Record<string, string>[] {
+  const [headerRow, ...body] = matrix
+  if (!headerRow) return []
+  const headers = headerRow.map((header) => header.trim())
+  return body
+    .filter((cells) => cells.some((value) => value.trim()))
+    .map((cells) => {
+      const record: Record<string, string> = {}
+      headers.forEach((header, index) => {
+        if (header) record[header] = (cells[index] ?? "").trim()
+      })
+      return record
+    })
+}
+
 export function parseAccountBulkCsv(
   csvText: string,
   defaults: BulkUploadDefaults,
@@ -192,7 +217,13 @@ export function parseAccountBulkCsv(
   } catch (error) {
     throw new Error(error instanceof Error ? error.message : "The CSV file could not be read.")
   }
+  return parseAccountBulkRecords(records, defaults)
+}
 
+export function parseAccountBulkRecords(
+  records: Record<string, string>[],
+  defaults: BulkUploadDefaults,
+): ParsedAccountBulkUpload {
   if (records.length > ACCOUNT_BULK_MAX_ROWS) {
     throw new Error(`Please keep the upload to ${ACCOUNT_BULK_MAX_ROWS} rows or fewer.`)
   }
@@ -204,15 +235,42 @@ export function parseAccountBulkCsv(
     const warnings: string[] = []
     const firstName = cell(record, ["First name", "First Name", "Given name"])
     const lastName = cell(record, ["Last name", "Last Name", "Surname", "Family name"])
-    const contactName =
+    const typedName =
       text(cell(record, ["Contact name", "Full name", "Name", "Contact"])) ??
       text([firstName, lastName].filter(Boolean).join(" "))
-    const email = text(cell(record, ["Email", "Email address", "Contact email"]))?.toLowerCase() ?? null
-    const phone = text(cell(record, ["Phone", "Mobile", "Telephone", "Contact phone"]))
+    const typedEmail = text(cell(record, ["Email", "Email address", "Contact email", "E-mail"]))
     const jobTitle = text(cell(record, ["Job title", "Title", "Role", "Position"]))
     const notes = text(cell(record, ["Notes", "Note", "Comments"]))
     const city = text(cell(record, ["City", "Town"]))
-    const country = text(cell(record, ["Country"]))
+    const country = text(cell(record, ["Country", "Nationality"]))
+    const contactNoteLines: string[] = []
+
+    let email: string | null = null
+    if (typedEmail) {
+      const candidate = typedEmail.replace(/^mailto:/i, "").replace(/\s+/g, "").toLowerCase()
+      if (EMAIL_RE.test(candidate)) {
+        email = candidate
+      } else {
+        warnings.push(`Email "${typedEmail}" is not valid — saved in the contact note instead.`)
+        contactNoteLines.push(`Email as typed in the sheet (not valid): ${typedEmail}`)
+      }
+    }
+
+    const phoneResult = normaliseBulkPhone(
+      cell(record, ["Phone", "Mobile", "Telephone", "Contact phone", "Phone number", "Mobile number"]),
+      { country, defaultCountry: defaults.phoneCountry ?? null },
+    )
+    const phone = phoneResult.value
+    if (phoneResult.status === "check") {
+      warnings.push(`Check phone: ${phoneResult.reason ?? "could not confirm the country code."}`)
+      contactNoteLines.push(`Phone as typed in the sheet (needs checking): ${phoneResult.raw}`)
+    }
+
+    let contactName = typedName
+    if (!contactName && (email || phone)) {
+      contactName = email ?? phone
+      warnings.push("No name — saved under the email or phone instead.")
+    }
     const namedAccount = text(cell(record, ACCOUNT_NAME_ALIASES))
     let accountName = namedAccount ?? ""
     const accountNameFromContact = !accountName && Boolean(contactName)
@@ -241,7 +299,6 @@ export function parseAccountBulkCsv(
 
     if (!contactName) errors.push("Contact name is required.")
     if (!accountName) errors.push("Account name or contact name is required.")
-    if (email && !EMAIL_RE.test(email)) errors.push("Email address is not valid.")
 
     return {
       rowNumber,
@@ -249,6 +306,10 @@ export function parseAccountBulkCsv(
       contactName: contactName ?? "",
       email,
       phone,
+      phoneRaw: phoneResult.raw,
+      phoneStatus: phoneResult.status,
+      phoneReason: phoneResult.reason,
+      contactNotes: [notes, ...contactNoteLines].filter(Boolean).join("\n") || null,
       jobTitle,
       accountTypes,
       source,
