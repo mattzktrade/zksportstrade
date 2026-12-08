@@ -1,6 +1,5 @@
 import dynamic from "next/dynamic"
 import { requireAdmin } from "@/lib/admin/require-admin"
-import { releaseExpiredInventoryHoldsAndSync } from "@/lib/integrations/release-expired-holds"
 import {
   getAdminCatalogListRows,
   getApprovedAgents,
@@ -33,11 +32,6 @@ function toInventoryOptions(pkgRows: Awaited<ReturnType<typeof getAdminCatalogLi
 
 export default async function AdminInventoryPage() {
   await requireAdmin()
-  try {
-    await releaseExpiredInventoryHoldsAndSync()
-  } catch (e) {
-    console.error("[admin/inventory] expired hold release failed:", e)
-  }
   const [holds, agents, pkgRows] = await Promise.all([
     getInventoryHoldsWithDetails(),
     getApprovedAgents(),

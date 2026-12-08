@@ -349,6 +349,10 @@ export function buildAccountFacts(input: AccountFactsInput): Map<string, Account
 type QueryClient = {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   from: (table: string) => any
+  rpc?: (
+    fn: string,
+    args?: Record<string, unknown>,
+  ) => PromiseLike<{ data: unknown; error: { message: string } | null }>
 }
 
 function one<T>(value: T | T[] | null | undefined): T | null {
@@ -363,6 +367,31 @@ export class AccountFactsLoadError extends Error {
   }
 }
 
+type FactsPayload = {
+  deals?: FactsDealRow[]
+  dealLines?: FactsDealLineRow[]
+  orders?: FactsOrderRow[]
+  tickets?: FactsTicketRow[]
+  interests?: FactsInterestRow[]
+}
+
+async function loadAccountFactsPayload(client: QueryClient): Promise<Omit<AccountFactsInput, "accounts"> | null> {
+  if (typeof client.rpc !== "function") return null
+  const { data, error } = await client.rpc("crm_account_facts_payload")
+  if (error || data == null || typeof data !== "object" || Array.isArray(data)) return null
+  const payload = data as FactsPayload
+  if (!Array.isArray(payload.deals) || !Array.isArray(payload.dealLines) || !Array.isArray(payload.orders)) {
+    return null
+  }
+  return {
+    deals: payload.deals,
+    dealLines: payload.dealLines,
+    orders: payload.orders,
+    tickets: Array.isArray(payload.tickets) ? payload.tickets : [],
+    interests: Array.isArray(payload.interests) ? payload.interests : [],
+  }
+}
+
 /** Loads every row the facts need. Throws instead of returning partial data. */
 export async function loadAccountFactsInput(
   client: QueryClient,
@@ -371,6 +400,9 @@ export async function loadAccountFactsInput(
     page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string; code?: string } | null }>,
   ) => Promise<{ data: T[]; error: { message: string; code?: string } | null }>,
 ): Promise<AccountFactsInput> {
+  const fromRpc = await loadAccountFactsPayload(client)
+  if (fromRpc) return { accounts, ...fromRpc }
+
   const [dealsRes, linesRes, ordersRes, ticketsRes, interestsRes] = await Promise.all([
     fetchAll<FactsDealRow>((from, to) =>
       client

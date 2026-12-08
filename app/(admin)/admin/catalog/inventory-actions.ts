@@ -3,7 +3,6 @@
 import { revalidatePath } from "next/cache"
 import { requireAdmin } from "@/lib/admin/require-admin"
 import { hasCmsPermission } from "@/lib/auth/permissions"
-import { enqueueProductUpsert } from "@/lib/integrations/enqueue"
 import { createClient } from "@/lib/supabase/server"
 
 type Result = { ok: true; message: string } | { ok: false; message: string }
@@ -36,9 +35,6 @@ export async function removeInventoryProduct(packageId: string): Promise<Result>
   })
   if (error) return { ok: false, message: error.message }
   const result = (data ?? {}) as { result?: string; message?: string }
-  if (result.result === "archived") {
-    await enqueueProductUpsert(supabase, packageId)
-  }
   revalidateInventory()
   return {
     ok: true,
@@ -92,14 +88,6 @@ export async function updateInventoryProductPublishing(input: {
     })
     .eq("id", id)
   if (error) return { ok: false, message: error.message }
-  const queued = await enqueueProductUpsert(supabase, id)
-  if (!queued.ok) {
-    revalidateInventory()
-    return {
-      ok: true,
-      message: `Visibility was saved. Website sync still needs attention: ${queued.message}`,
-    }
-  }
   revalidateInventory()
   return { ok: true, message: "Product visibility and website price updated." }
 }

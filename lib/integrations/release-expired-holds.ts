@@ -12,7 +12,9 @@ export type ReleaseExpiredHoldsResult = {
  * Release holds past expires_at, then queue Salesforce + Wix inventory sync for affected packages.
  * Intended for Vercel cron (also runs at the start of /api/cron/integration-outbox).
  */
-export async function releaseExpiredInventoryHoldsAndSync(): Promise<ReleaseExpiredHoldsResult> {
+export async function releaseExpiredInventoryHoldsAndSync(options?: {
+  scheduleDrain?: boolean
+}): Promise<ReleaseExpiredHoldsResult> {
   const admin = createAdminClient()
   if (!admin) {
     return { released: 0, packagesSynced: [] }
@@ -63,7 +65,9 @@ export async function releaseExpiredInventoryHoldsAndSync(): Promise<ReleaseExpi
     }
   }
 
-  scheduleOutboxDrain({ maxRounds: 10 })
+  // The integration cron drains the outbox straight after this step; a second
+  // background drain would compete with it for the same rows.
+  if (options?.scheduleDrain !== false) scheduleOutboxDrain({ maxRounds: 10 })
 
   return { released, packagesSynced: [...packagesToSync] }
 }

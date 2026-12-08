@@ -695,6 +695,16 @@ export async function ensurePurchaseOrdersForPackageLayers(packageId: string): P
 /** Purchase orders with at least one zero buy price that staff have not confirmed. */
 export async function countPurchaseOrdersAwaitingBuyPrice(): Promise<number> {
   const supabase = await createClient()
+  // Inner-join filter counts each matching PO once, without downloading the layers.
+  const headCount = await supabase
+    .from("purchase_orders")
+    .select("id, package_cost_layers!package_cost_layers_purchase_order_id_fkey!inner(id)", {
+      count: "exact",
+      head: true,
+    })
+    .eq("package_cost_layers.unit_cost", 0)
+    .eq("package_cost_layers.unit_cost_confirmed", false)
+  if (!headCount.error && typeof headCount.count === "number") return headCount.count
   const confirmed = await fetchAllRows<{ purchase_order_id: string }>((from, to) =>
     supabase
       .from("package_cost_layers")

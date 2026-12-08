@@ -100,20 +100,68 @@ export async function getPackageSalesBreakdown(packageId: string): Promise<Packa
   return map.get(packageId) ?? emptyPackageSalesBreakdown(packageId)
 }
 
+type BreakdownRpcRow = {
+  package_id: string
+  wix: number | string | null
+  salesforce_offline: number | string | null
+  salesforce_open_pipeline: number | string | null
+  unsigned_open_pipeline: number | string | null
+  trade_portal: number | string | null
+  total: number | string | null
+}
+
+async function loadBreakdownViaRpc(
+  supabase: SupabaseClient,
+  ids: string[],
+): Promise<Map<string, PackageSalesBreakdown> | null> {
+  const { data, error } = await supabase.rpc("package_sales_breakdown_batch", { p_package_ids: ids })
+  // The SQL always returns one row per requested id. An empty payload means the
+  // function is missing or failed closed — fall back to the paged TypeScript path.
+  if (error || !Array.isArray(data) || (ids.length > 0 && data.length === 0)) return null
+  const out = new Map<string, PackageSalesBreakdown>()
+  for (const id of ids) out.set(id, emptyPackageSalesBreakdown(id))
+  for (const raw of data as BreakdownRpcRow[]) {
+    const id = String(raw.package_id ?? "").trim()
+    if (!id) continue
+    const wix = Math.max(0, Math.floor(Number(raw.wix ?? 0)))
+    const salesforceOffline = Math.max(0, Math.floor(Number(raw.salesforce_offline ?? 0)))
+    const salesforceOpenPipeline = Math.max(0, Math.floor(Number(raw.salesforce_open_pipeline ?? 0)))
+    const unsignedOpenPipeline = Math.max(0, Math.floor(Number(raw.unsigned_open_pipeline ?? 0)))
+    const tradePortal = Math.max(0, Math.floor(Number(raw.trade_portal ?? 0)))
+    out.set(id, {
+      package_id: id,
+      wix,
+      salesforceOffline,
+      salesforceOpenPipeline,
+      unsignedOpenPipeline,
+      tradePortal,
+      total: wix + salesforceOffline + tradePortal,
+    })
+  }
+  return out
+}
+
 export async function getPackageSalesBreakdownByPackage(
   packageIds: readonly string[],
   supabaseClient?: SupabaseClient,
 ): Promise<Map<string, PackageSalesBreakdown>> {
   noStore()
-  const out = new Map<string, PackageSalesBreakdown>()
   const ids = [...new Set(packageIds.map((id) => id.trim()).filter(Boolean))]
-  if (ids.length === 0) return out
-
-  for (const id of ids) {
-    out.set(id, emptyPackageSalesBreakdown(id))
-  }
+  if (ids.length === 0) return new Map()
 
   const supabase = supabaseClient ?? (await createClient())
+  const fromRpc = await loadBreakdownViaRpc(supabase, ids)
+  if (fromRpc) return fromRpc
+
+  return loadBreakdownFromRows(supabase, ids)
+}
+
+async function loadBreakdownFromRows(
+  supabase: SupabaseClient,
+  ids: string[],
+): Promise<Map<string, PackageSalesBreakdown>> {
+  const out = new Map<string, PackageSalesBreakdown>()
+  for (const id of ids) out.set(id, emptyPackageSalesBreakdown(id))
   const ordersWithLines = new Set<string>()
 
   const [orderLines, orders, dealLines] = await Promise.all([

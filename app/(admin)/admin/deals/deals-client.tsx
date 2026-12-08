@@ -76,6 +76,7 @@ import {
   effectiveDealStageAfterCountersign,
 } from "@/lib/booking-forms/advance-deal"
 import { adminDealPath, isAwaitingZkApprovalDeal } from "@/lib/admin/deal-link"
+import { crmAccountOptionFromListedParty, mergeCrmAccountOptions } from "@/lib/crm/party-search"
 import { isModifiedClick, openInNewTab, pageSearchProps } from "@/lib/browser/laptop-qol"
 import { adminAccountPath, adminContactPath } from "@/lib/crm/profile-links"
 import { useDealWorkspaceOptions } from "@/lib/admin/use-deal-workspace-options"
@@ -524,22 +525,25 @@ export function DealsClient({
       ),
     [deals],
   )
-  const clientAccounts = useMemo(() => {
-    const byId = new Map(accountOptions.map((account) => [account.id, account]))
-    for (const account of createdAccounts) {
-      const existing = byId.get(account.id)
-      if (!existing) {
-        byId.set(account.id, account)
-        continue
-      }
-      const seen = new Set(existing.contacts.map((contact) => contact.id))
-      byId.set(account.id, {
-        ...existing,
-        contacts: [...existing.contacts, ...account.contacts.filter((contact) => !seen.has(contact.id))],
-      })
-    }
-    return [...byId.values()]
-  }, [accountOptions, createdAccounts])
+  const listedAccounts = useMemo(
+    () =>
+      deals.flatMap((deal) => {
+        const option = crmAccountOptionFromListedParty({
+          accountId: deal.account_id,
+          accountName: deal.account_name,
+          contactId: deal.primary_contact_id,
+          contactName: deal.contact_name,
+          contactEmail: deal.contact_email,
+          contactPhone: deal.contact_phone,
+        })
+        return option ? [option] : []
+      }),
+    [deals],
+  )
+  const clientAccounts = useMemo(
+    () => mergeCrmAccountOptions([...accountOptions, ...listedAccounts, ...createdAccounts]),
+    [accountOptions, listedAccounts, createdAccounts],
+  )
   const editAccount = clientAccounts.find((account) => account.id === editAccountId) ?? null
 
   function rememberCreatedClient(account: CrmAccountOption) {
@@ -1497,7 +1501,7 @@ export function DealsClient({
 
       {showCreate ? (
         <DealCreateModal
-          accountOptions={accountOptions}
+          accountOptions={clientAccounts}
           products={createPackageOptions}
           events={catalogEventOptions}
           suppliers={supplierOptions}

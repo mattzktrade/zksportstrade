@@ -4,6 +4,7 @@ import { resolveAudienceMembers } from "@/lib/crm/marketing-audiences-store"
 import { isCurrentlySendable, type MarketingAudienceFilter } from "@/lib/crm/marketing-audience"
 import { isDeliveredRecipientStatus, isPendingRecipientStatus } from "@/lib/crm/marketing-newsletter-status"
 import { fetchAllRows } from "@/lib/supabase/fetch-all-rows"
+import { emptyNewsletterStats, loadNewsletterStatsMap } from "@/lib/crm/marketing-newsletter-stats"
 
 export type MarketingNewsletterListRow = {
   id: string
@@ -22,12 +23,6 @@ export type MarketingNewsletterListRow = {
   bookings: number
 }
 
-type ListCounts = { sent: number; pending: number; failed: number; clicks: number; enquiries: number; bookings: number }
-
-function emptyListCounts(): ListCounts {
-  return { sent: 0, pending: 0, failed: 0, clicks: 0, enquiries: 0, bookings: 0 }
-}
-
 export async function listMarketingNewsletters(): Promise<MarketingNewsletterListRow[]> {
   const admin = createAdminClient()
   if (!admin) return []
@@ -36,47 +31,11 @@ export async function listMarketingNewsletters(): Promise<MarketingNewsletterLis
     .select("id, name, subject, status, audience_id, scheduled_at, sent_at, marketing_audiences ( name )")
     .order("updated_at", { ascending: false })
   const ids = (data ?? []).map((row) => String(row.id))
-  const stats = new Map<string, ListCounts>()
-  if (ids.length > 0) {
-    const [{ data: recipients }, { data: attributions }] = await Promise.all([
-      fetchAllRows<{ newsletter_id: string; status: string; first_clicked_at: string | null }>((from, to) =>
-        admin
-          .from("marketing_newsletter_recipients")
-          .select("newsletter_id, status, first_clicked_at")
-          .in("newsletter_id", ids)
-          .order("id")
-          .range(from, to),
-      ),
-      fetchAllRows<{ newsletter_id: string; kind: string }>((from, to) =>
-        admin
-          .from("marketing_attributions")
-          .select("newsletter_id, kind")
-          .in("newsletter_id", ids)
-          .order("id")
-          .range(from, to),
-      ),
-    ])
-    for (const row of recipients) {
-      const id = String(row.newsletter_id)
-      const current = stats.get(id) ?? emptyListCounts()
-      if (isDeliveredRecipientStatus(row.status)) current.sent += 1
-      if (isPendingRecipientStatus(row.status)) current.pending += 1
-      if (row.status === "failed") current.failed += 1
-      if (row.first_clicked_at) current.clicks += 1
-      stats.set(id, current)
-    }
-    for (const row of attributions) {
-      const id = String(row.newsletter_id)
-      const current = stats.get(id) ?? emptyListCounts()
-      if (row.kind === "enquiry") current.enquiries += 1
-      if (row.kind === "booking") current.bookings += 1
-      stats.set(id, current)
-    }
-  }
+  const stats = await loadNewsletterStatsMap(admin, ids)
   return (data ?? []).map((row) => {
     const audience = row.marketing_audiences as { name?: string } | { name?: string }[] | null
     const audienceName = Array.isArray(audience) ? audience[0]?.name : audience?.name
-    const counts = stats.get(String(row.id)) ?? emptyListCounts()
+    const counts = stats.get(String(row.id)) ?? emptyNewsletterStats()
     return {
       id: String(row.id),
       name: String(row.name),

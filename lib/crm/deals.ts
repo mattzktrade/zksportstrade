@@ -272,14 +272,19 @@ export async function getDealListRows(options?: {
   const stages = [...new Set((options?.stages ?? []).map((stage) => stage.trim()).filter(Boolean))]
   const summary = options?.summary === true
   const loadOrderFinance = shouldLoadDealOrderFinance(options)
-  const lineSelect = `
-      crm_accounts(name),
-      crm_contacts!primary_contact_id(full_name, email, phone),
-      deal_line_items(
+  const lineItemsSelect = summary
+    ? `deal_line_items(
+        id, package_id, quantity, sourcing_mode, reservation_status, packages(name, race_id)
+      )`
+    : `deal_line_items(
         id, package_id, quantity, unit_sale_price, invoice_unit_sale_price, expected_unit_cost,
         sourcing_mode, supplier_id, supplier_quote_at,
         reservation_status, packages(name, race_id, races(name, season))
       )`
+  const lineSelect = `
+      crm_accounts(name),
+      crm_contacts!primary_contact_id(full_name, email, phone),
+      ${lineItemsSelect}`
   const invoiceDealCols = "invoice_currency, invoice_fx_rate, invoice_total_amount, "
   const baseSelect = `id, account_id, primary_contact_id, reference, stage, source, currency, total_amount, ${invoiceDealCols}expected_close_date, next_action,
       next_action_due_at, loss_reason, hold_expires_at, do_not_expire, notes, created_at,
@@ -477,12 +482,12 @@ export async function getDealListRows(options?: {
       id: string
       package_id: string
       quantity: number
-      unit_sale_price: number
+      unit_sale_price?: number | null
       invoice_unit_sale_price?: number | null
-      expected_unit_cost: number | null
+      expected_unit_cost?: number | null
       sourcing_mode: "owned" | "brokered"
-      supplier_id: string | null
-      supplier_quote_at: string | null
+      supplier_id?: string | null
+      supplier_quote_at?: string | null
       reservation_status: string
       packages:
         | { name: string; race_id: string; races: { name: string; season: number } | Array<{ name: string; season: number }> | null }
@@ -619,8 +624,8 @@ export async function getDealListRows(options?: {
         id: line.id,
         package_id: line.package_id,
         quantity: Number(line.quantity),
-        unit_sale_price: Number(line.unit_sale_price),
-        invoice_unit_sale_price: Number(line.invoice_unit_sale_price ?? line.unit_sale_price),
+        unit_sale_price: Number(line.unit_sale_price ?? 0),
+        invoice_unit_sale_price: Number(line.invoice_unit_sale_price ?? line.unit_sale_price ?? 0),
         expected_unit_cost:
           line.expected_unit_cost == null ? null : Number(line.expected_unit_cost),
         sourcing_mode: line.sourcing_mode ?? "owned",

@@ -1,7 +1,6 @@
 import { requireAdmin } from "@/lib/admin/require-admin"
 import { getAdminCatalogListRows } from "@/lib/admin/queries"
 import { adminPackageSellable } from "@/lib/inventory/effective-availability"
-import { getCrmAccountOptions } from "@/lib/crm/deals"
 import { getSuppliers } from "@/lib/inventory/suppliers"
 import {
   InventoryWorkspace,
@@ -12,9 +11,8 @@ export const dynamic = "force-dynamic"
 
 export default async function InventorySalesListPage() {
   await requireAdmin()
-  const [rows, accountOptions, suppliers] = await Promise.all([
+  const [rows, suppliers] = await Promise.all([
     getAdminCatalogListRows(),
-    getCrmAccountOptions(),
     getSuppliers(),
   ])
   const nativeAvailability: Record<string, InventoryAvailabilityPresentation> = {}
@@ -42,7 +40,7 @@ export default async function InventorySalesListPage() {
         )}
         mode="sales"
         nativeAvailability={nativeAvailability}
-        accountOptions={accountOptions}
+        accountOptions={[]}
         supplierOptions={suppliers.map((supplier) => ({ id: supplier.id, name: supplier.name }))}
       />
     </div>

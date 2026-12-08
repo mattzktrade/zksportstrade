@@ -47,7 +47,7 @@ type Props = {
   linkedPackages?: LinkedInventoryPackage[]
   linkedShellPackages?: LinkedInventoryShellPackage[]
   /**
-   * Admin commitment sellable (stock − closed-won − pipeline − portal/Wix).
+   * Admin commitment sellable (stock − closed-won − pipeline − portal/website).
    * Can be negative when oversold.
    */
   sellable?: number
@@ -62,8 +62,6 @@ type Props = {
   purchaseOrders?: PurchaseOrderRow[]
   /** Fulfilment blocks scoped to this package. */
   fulfilmentBlocks?: FulfilmentBlockRow[]
-  /** When set, show "Import from Salesforce Stock Sources" for empty ledgers. */
-  hasSalesforceProduct?: boolean
   /** Closed-won deal quantities assigned to each cost layer. */
   fulfilmentSoldByLayer?: Record<string, number>
   /** Refetch package inventory into parent state (preferred over router.refresh alone). */
@@ -118,7 +116,6 @@ export function PackageCostLayers({
   qtyAvailable = 0,
   purchaseOrders = [],
   fulfilmentBlocks = [],
-  hasSalesforceProduct = false,
   fulfilmentSoldByLayer,
   onInventoryChanged,
 }: Props) {
@@ -231,7 +228,7 @@ export function PackageCostLayers({
   )
 
   /**
-   * Closed-won + portal/Wix sold on this package's Stock Purchased ledger.
+   * Closed-won + portal/website sold on this package's Stock Purchased ledger.
    * Same figure as the Inventory Sold box: overlapping linked SKUs share the
    * 3-day purchase, so we use pool remaining (Sunday + 2-day), not the sum of
    * every Places Sold row.

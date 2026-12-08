@@ -5,7 +5,7 @@ import { toast } from "sonner"
 import { saveMarketingNewsletter, sendNewsletterTest } from "@/app/(admin)/admin/marketing/actions"
 import {
   NewsletterSendButton,
-  useRefreshWhileSending,
+  useLiveNewsletterProgress,
 } from "@/app/(admin)/admin/marketing/newsletters/send-control"
 import {
   newsletterProgressPercent,
@@ -464,7 +464,7 @@ export function NewsletterEditorClient({
 }
 
 function SendStatusCard({
-  newsletter,
+  newsletter: serverNewsletter,
   ignoreCap,
   onIgnoreCapChange,
   beforeStart,
@@ -474,8 +474,18 @@ function SendStatusCard({
   onIgnoreCapChange: (value: boolean) => void
   beforeStart: () => Promise<boolean>
 }) {
-  const control = newsletterSendControl(newsletter.status)
-  useRefreshWhileSending(control === "stop")
+  const control = newsletterSendControl(serverNewsletter.status)
+  const live = useLiveNewsletterProgress(control === "stop" ? [serverNewsletter.id] : [])
+  const progress = control === "stop" ? live.get(serverNewsletter.id) : undefined
+  const newsletter = progress
+    ? {
+        ...serverNewsletter,
+        sent: progress.sent,
+        pending: progress.pending,
+        failed: progress.failed,
+        clicks: progress.clicks,
+      }
+    : serverNewsletter
   const total = newsletter.sent + newsletter.pending + newsletter.failed
   const percent = newsletterProgressPercent(newsletter.sent, newsletter.pending, newsletter.failed)
   const people = (count: number) => `${count} ${count === 1 ? "person" : "people"}`

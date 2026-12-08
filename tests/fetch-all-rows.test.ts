@@ -94,11 +94,32 @@ test("withRequestGate never runs more than six jobs at once", async () => {
   assert.ok(peak >= 2)
 })
 
+test("withRequestGate hands a freed slot straight to the next waiter", async () => {
+  const order: number[] = []
+  await Promise.all(
+    Array.from({ length: 12 }, (_, index) =>
+      withRequestGate(async () => {
+        order.push(index)
+        await new Promise((resolve) => setTimeout(resolve, 5))
+      }),
+    ),
+  )
+  assert.deepEqual(order, Array.from({ length: 12 }, (_, index) => index))
+})
+
+test("withRequestGate scopes its per-render cap and keeps a process-wide ceiling", () => {
+  const source = readFileSync("lib/supabase/fetch-all-rows.ts", "utf8")
+  assert.match(source, /const renderGate = cache\(/)
+  assert.match(source, /MAX_CONCURRENT_REQUESTS_PER_PROCESS = 24/)
+})
+
 test("admin workflow id filters stay small enough for PostgREST GET URLs", () => {
   const workflow = readFileSync("lib/admin/workflow-views.ts", "utf8")
   const bookings = readFileSync("lib/admin/operations-bookings.ts", "utf8")
   assert.match(workflow, /POSTGREST_IN_FILTER_SIZE/)
   assert.match(bookings, /POSTGREST_IN_FILTER_SIZE/)
+  assert.match(workflow, /fetchAllInChunks/)
+  assert.match(workflow, /getOperationsSupportingData\(scope\?:/)
   assert.doesNotMatch(workflow, /const size = 400/)
   assert.doesNotMatch(bookings, /const size = 400/)
 })

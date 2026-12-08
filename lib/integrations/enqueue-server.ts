@@ -1,10 +1,8 @@
-import { productUpsertIdempotencyKey } from "@/lib/integrations/enqueue"
 import { packageIdsForInventoryChannelSync } from "@/lib/integrations/inventory-sync-packages"
 import { drainOutboxNow, scheduleOutboxDrain } from "@/lib/integrations/schedule-drain"
 import { createAdminClient } from "@/lib/supabase/admin"
 import type { OrderChannel } from "@/lib/integrations/types"
 import { isPrepaidCheckoutChannel } from "@/lib/orders/channel"
-import { isNativePlatformMode } from "@/lib/platform/runtime-mode"
 import { attachDealForCommittedOrder } from "@/lib/crm/attach-portal-deal"
 import { isInvoiceIssuable, loadOrderInvoices } from "@/lib/invoices/order-invoices"
 
@@ -16,7 +14,7 @@ type OutboxRowInput = {
 
 /**
  * Insert or re-queue an outbox row without clobbering a job that is already processing/completed.
- * Prevents duplicate Salesforce Opportunities when checkout and cron overlap.
+ * Prevents duplicate Xero invoice jobs when checkout and cron overlap.
  */
 async function enqueueOutboxOnce(
   row: OutboxRowInput,
@@ -73,54 +71,21 @@ async function enqueueOutboxOnce(
 }
 
 /**
- * Push portal sellable qty → Salesforce Available after inventory changes.
- * Uses service-role outbox insert (checkout has no admin session — the RPC path would fail).
+ * Catalog is not pushed to an external store. Kept so existing callers still resolve.
  */
 export async function enqueuePackageInventorySyncServer(
   packageId: string,
-  options?: { trigger?: string; scheduleDrain?: boolean },
+  _options?: { trigger?: string; scheduleDrain?: boolean },
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   const id = packageId.trim()
   if (!id) return { ok: false, message: "Package id is missing." }
-
-  const admin = createAdminClient()
-  if (!admin) return { ok: false, message: "Service role not configured." }
-
-  const { error } = await admin.from("integration_outbox").upsert(
-    {
-      event_type: "product.upsert",
-      idempotency_key: productUpsertIdempotencyKey(id),
-      payload: {
-        package_id: id,
-        triggered_at: new Date().toISOString(),
-        trigger: options?.trigger ?? "server",
-      },
-      status: "pending",
-      attempts: 0,
-      last_error: null,
-      processed_at: null,
-      created_at: new Date().toISOString(),
-    },
-    { onConflict: "idempotency_key" },
-  )
-
-  if (error) return { ok: false, message: error.message }
-
-  await admin
-    .from("packages")
-    .update({ integration_sync_status: "pending", integration_sync_error: null })
-    .eq("id", id)
-
-  if (options?.scheduleDrain !== false) {
-    scheduleOutboxDrain({ packageId: id })
-  }
   return { ok: true }
 }
 
 /** Service-role path for cron / background jobs (linked inventory siblings included). */
 export async function enqueuePackageInventoryChannelSyncServer(
   packageId: string,
-  options?: { trigger?: string; scheduleDrain?: boolean },
+  _options?: { trigger?: string; scheduleDrain?: boolean },
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   const admin = createAdminClient()
   if (!admin) return { ok: false, message: "Service role not configured." }
@@ -142,17 +107,6 @@ export async function enqueuePackageInventoryChannelSyncServer(
     )
   }
 
-  for (const id of packageIds) {
-    const enq = await enqueuePackageInventorySyncServer(id, {
-      trigger: options?.trigger,
-      scheduleDrain: false,
-    })
-    if (!enq.ok) return enq
-  }
-
-  if (options?.scheduleDrain !== false) {
-    scheduleOutboxDrain({ packageId: packageId.trim(), maxRounds: 10 })
-  }
   return { ok: true }
 }
 
@@ -190,30 +144,15 @@ export async function enqueueOrderPlacedServer(
     return { ok: false, message: "SUPABASE_SERVICE_ROLE_KEY is not configured; order sync was not queued." }
   }
 
-  if (isNativePlatformMode()) {
-    const { error } = await admin
-      .from("orders")
-      .update({
-        channel,
-        salesforce_sync_status: "skipped",
-        salesforce_sync_error: null,
-      })
-      .eq("id", id)
-    return error ? { ok: false, message: error.message } : { ok: true }
-  }
-
-  await admin
+  const { error } = await admin
     .from("orders")
-    .update({ channel, salesforce_sync_status: "pending", salesforce_sync_error: null })
+    .update({
+      channel,
+      salesforce_sync_status: "skipped",
+      salesforce_sync_error: null,
+    })
     .eq("id", id)
-
-  const enq = await enqueueOutboxOnce({
-    event_type: "order.placed",
-    idempotency_key: `order.placed:${id}`,
-    payload: { order_id: id, channel, triggered_at: new Date().toISOString() },
-  })
-  if (!enq.ok) return enq
-  return { ok: true }
+  return error ? { ok: false, message: error.message } : { ok: true }
 }
 
 export async function enqueueInvoiceCreateServer(
@@ -332,35 +271,13 @@ export async function enqueueOpportunityOutcomeServer(
   const admin = createAdminClient()
   if (!admin) return { ok: false, message: "Service role not configured." }
 
-  if (isNativePlatformMode()) {
-    const { error } = await admin
-      .from("orders")
-      .update({
-        salesforce_sync_status: "skipped",
-        salesforce_sync_error: null,
-      })
-      .eq("id", id)
-    if (error) return { ok: false, message: error.message }
-
-    const packageId = await enqueuePackageInventorySyncForOrder(id)
-    scheduleOutboxDrain({ orderId: id, packageId: packageId ?? undefined, maxRounds: 15 })
-    return { ok: true }
-  }
-
-  const { error } = await admin.from("integration_outbox").upsert(
-    {
-      event_type: "order.outcome",
-      idempotency_key: `order.outcome:${outcome}:${id}:${Date.now()}`,
-      payload: { order_id: id, outcome, triggered_at: new Date().toISOString() },
-      status: "pending",
-      attempts: 0,
-      last_error: null,
-      processed_at: null,
-      created_at: new Date().toISOString(),
-    },
-    { onConflict: "idempotency_key" },
-  )
-
+  const { error } = await admin
+    .from("orders")
+    .update({
+      salesforce_sync_status: "skipped",
+      salesforce_sync_error: null,
+    })
+    .eq("id", id)
   if (error) return { ok: false, message: error.message }
 
   const packageId = await enqueuePackageInventorySyncForOrder(id)
@@ -368,7 +285,7 @@ export async function enqueueOpportunityOutcomeServer(
   return { ok: true }
 }
 
-/** Queue Salesforce opportunity sync + Xero invoice creation for a new order. */
+/** Attach the CRM deal and queue Xero invoice creation for a new order. */
 export async function enqueueOrderIntegrationsServer(
   orderId: string,
   channel: OrderChannel,
@@ -379,19 +296,18 @@ export async function enqueueOrderIntegrationsServer(
     const attached = await attachDealForCommittedOrder(orderId)
     if (!attached.ok) warnings.push(`Deal link: ${attached.message}`)
   }
-  const sf = await enqueueOrderPlacedServer(orderId, channel)
-  if (!sf.ok) warnings.push(`Salesforce: ${sf.message}`)
+  const placed = await enqueueOrderPlacedServer(orderId, channel)
+  if (!placed.ok) warnings.push(`Order: ${placed.message}`)
 
   if (isPrepaidCheckoutChannel(channel)) {
-    // Customer paid on Wix or the ADGP website — no unpaid Xero invoice or invoice email to the buyer.
-    // Closed Won runs at end of syncOrderToSalesforce once the Opportunity exists.
-    if (!sf.ok) {
+    // Customer paid on the website or ADGP — no unpaid Xero invoice or invoice email to the buyer.
+    if (!placed.ok) {
       return { ok: false, message: warnings.join(" ") }
     }
   } else {
     const xero = await enqueueInvoiceCreateServer(orderId)
     if (!xero.ok) warnings.push(`Xero: ${xero.message}`)
-    if (!sf.ok && !xero.ok) {
+    if (!placed.ok && !xero.ok) {
       return { ok: false, message: warnings.join(" ") }
     }
   }

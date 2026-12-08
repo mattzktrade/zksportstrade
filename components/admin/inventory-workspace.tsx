@@ -120,7 +120,7 @@ function soldQty(row: AdminPackageRow): number {
 
 function boughtQty(row: AdminPackageRow): number {
   // Purchased stock is the sum of recorded cost layers only. Falling back to
-  // Salesforce or live+sold hides missing purchase orders and invents supply.
+  // Imported or live+sold hides missing purchase orders and invents supply.
   return Math.max(
     0,
     Math.floor(Number(row.canonical_availability?.bought ?? row.layer_units_purchased ?? 0)),

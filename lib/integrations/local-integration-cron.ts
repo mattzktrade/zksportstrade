@@ -26,20 +26,10 @@ async function tick(): Promise<void> {
     // still double-counts offline Salesforce sales (−8 inventory per tick).
     const { runIntegrationCronJob } = await import("@/lib/integrations/run-integration-cron")
     const result = await runIntegrationCronJob()
-    const applied = result.salesforceInventory.closedWon?.lineItemsApplied ?? 0
-    const adjusted = result.salesforceInventory.adjusted
-    const healed = result.linkedInventoryHeal?.packagesFixed ?? 0
     const drained = result.completed
-    const parts = [`${drained} sync job(s)`]
-    if (applied > 0) parts.push(`${applied} offline sale(s)`)
-    if (adjusted > 0) parts.push(`${adjusted} inventory adjust(s)`)
-    if (healed > 0) parts.push(`${healed} linked heal(s)`)
     console.log(
-      `[local-cron] ${new Date().toISOString()} done in ${Date.now() - started}ms — ${parts.join(", ")}`,
+      `[local-cron] ${new Date().toISOString()} done in ${Date.now() - started}ms — ${drained} sync job(s)`,
     )
-    if (result.salesforceInventory.errors.length > 0) {
-      console.warn("[local-cron] pull errors:", result.salesforceInventory.errors[0])
-    }
     if (result.failed > 0 && result.failures?.[0]?.error) {
       console.warn("[local-cron] sync errors:", result.failures[0].error)
     }
@@ -68,7 +58,7 @@ export function startLocalIntegrationCron(): void {
 
   const ms = intervalMs()
   console.log(
-    `[local-cron] Automatic sync enabled — every ${ms / 1000}s (holds, booking forms, invoices, Wix/Xero outbox).`,
+    `[local-cron] Automatic sync enabled — every ${ms / 1000}s (holds, booking forms, invoices, Xero outbox).`,
   )
   console.log("[local-cron] Set LOCAL_CRON_INTERVAL_SEC in .env.local to change the interval.")
 
@@ -107,13 +97,7 @@ export async function runLocalIntegrationCronHttp(options?: {
         headers: { Authorization: `Bearer ${secret}` },
       })
       const body = await res.json().catch(() => ({}))
-      const applied = body?.salesforceInventory?.closedWon?.lineItemsApplied ?? 0
-      const healed = body?.linkedInventoryHeal?.packagesFixed ?? 0
-      console.log(
-        `[local-cron] ${new Date().toISOString()} HTTP ${res.status}` +
-          (applied ? ` — ${applied} offline sale(s) applied` : "") +
-          (healed ? ` — ${healed} linked heal(s)` : ""),
-      )
+      console.log(`[local-cron] ${new Date().toISOString()} HTTP ${res.status}`)
       if (!res.ok) {
         console.warn("[local-cron] response:", JSON.stringify(body).slice(0, 400))
       }

@@ -8,8 +8,14 @@ import {
 import { hasCmsPermission, canSendNativeBookingForm, canSignNativeBookingForm } from "@/lib/auth/permissions"
 import { DEAL_BOARD_STAGES, adminEnquiryListPath, isDealBoardStage, isEnquiryPipelineStage } from "@/lib/crm/deal-pipeline"
 import { isAwaitingZkApprovalDeal, uniqueDealIds } from "@/lib/admin/deal-link"
-import { DealsClient } from "./deals-client"
+import nextDynamic from "next/dynamic"
 import { AdminRouteShell } from "@/components/admin/admin-route-shell"
+import { PageLoadingSpinner } from "@/components/page-loading-spinner"
+
+const DealsClient = nextDynamic(
+  () => import("./deals-client").then((m) => ({ default: m.DealsClient })),
+  { loading: () => <PageLoadingSpinner /> },
+)
 
 export const dynamic = "force-dynamic"
 
@@ -59,7 +65,7 @@ async function DealsPageBody({
   const selectedId = initialSelectedId?.trim() || null
   const [initialDeals, selectedRows, bookingForms, awaitingZkDealIdsRaw] =
     await Promise.all([
-      getDealListRows({ stages: DEAL_BOARD_STAGES, summary: true, includeFinance: true }),
+      getDealListRows({ stages: DEAL_BOARD_STAGES, summary: true }),
       selectedId ? getDealListRows({ ids: [selectedId] }) : Promise.resolve([] as DealListRow[]),
       getBookingFormsForDeals(),
       listNativeBookingFormsAwaitingApprovalDealIds(),
@@ -71,7 +77,7 @@ async function DealsPageBody({
   if (opened) deals = [opened, ...deals.filter((deal) => deal.id !== opened.id)]
   const extraIds = awaitingZkDealIds.filter((id) => !deals.some((deal) => deal.id === id))
   if (extraIds.length > 0) {
-    const extra = await getDealListRows({ ids: extraIds, summary: true, includeFinance: true })
+    const extra = await getDealListRows({ ids: extraIds, summary: true })
     if (extra.length > 0) deals = [...extra, ...deals]
   }
 

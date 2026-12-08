@@ -10,7 +10,7 @@ import { StatusPill } from "@/components/admin/admin-page-kit"
 import { pageSearchProps } from "@/lib/browser/laptop-qol"
 import type { MarketingNewsletterListRow } from "@/lib/crm/marketing-newsletters-store"
 import { newsletterSendControl, newsletterStatusLabel } from "@/lib/crm/marketing-newsletter-status"
-import { NewsletterSendButton, useRefreshWhileSending } from "./send-control"
+import { NewsletterSendButton, useLiveNewsletterProgress } from "./send-control"
 import { cn } from "@/lib/utils"
 
 const STATUS_OPTIONS = [
@@ -50,14 +50,26 @@ function matchesQuery(row: MarketingNewsletterListRow, query: string): boolean {
     .every((token) => haystack.includes(token))
 }
 
-export function NewslettersClient({ rows }: { rows: MarketingNewsletterListRow[] }) {
+export function NewslettersClient({ rows: serverRows }: { rows: MarketingNewsletterListRow[] }) {
   const router = useRouter()
   const [pending, start] = useTransition()
   const [query, setQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState("")
   const [audienceFilter, setAudienceFilter] = useState("")
   const [deletingId, setDeletingId] = useState<string | null>(null)
-  useRefreshWhileSending(rows.some((row) => newsletterSendControl(row.status) === "stop"))
+  const live = useLiveNewsletterProgress(
+    serverRows.filter((row) => newsletterSendControl(row.status) === "stop").map((row) => row.id),
+  )
+  const rows = useMemo(
+    () =>
+      serverRows.map((row) => {
+        const progress = newsletterSendControl(row.status) === "stop" ? live.get(row.id) : undefined
+        return progress
+          ? { ...row, sent: progress.sent, pending: progress.pending, failed: progress.failed, clicks: progress.clicks }
+          : row
+      }),
+    [serverRows, live],
+  )
 
   const audiences = useMemo(() => {
     const map = new Map<string, string>()

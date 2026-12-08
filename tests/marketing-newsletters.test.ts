@@ -19,6 +19,7 @@ import {
   newsletterSendOutcome,
   splitTickBudget,
 } from "../lib/crm/marketing-newsletter-process"
+import { CRON_TICK_BUDGET_MS, MIN_NEWSLETTER_WINDOW_MS, newsletterDeadlineMs } from "../lib/integrations/cron-budget"
 import {
   isDeliveredRecipientStatus,
   newsletterProgressPercent,
@@ -428,11 +429,41 @@ describe("results tracking", () => {
     assert.equal(isDeliveredRecipientStatus("queued"), false)
   })
 
-  it("reads every recipient row for stats instead of stopping at 1,000", () => {
+  it("counts stats in SQL instead of downloading every recipient row", () => {
     for (const file of ["lib/crm/marketing-newsletters-store.ts", "lib/crm/marketing-calendar-store.ts"]) {
       const source = readFileSync(file, "utf8")
-      assert.match(source, /fetchAllRows<\{ newsletter_id: string; status: string/, file)
+      assert.match(source, /loadNewsletterStatsMap\(admin, /, file)
+      assert.doesNotMatch(source, /fetchAllRows<\{ newsletter_id: string; status: string/, file)
     }
+    const stats = readFileSync("lib/crm/marketing-newsletter-stats.ts", "utf8")
+    assert.match(stats, /rpc\("marketing_newsletter_stats"/)
+    // Fallback (migration not applied yet) still reads past 1,000 rows.
+    assert.match(stats, /fetchAllRows<\{ newsletter_id: string; status: string/)
+    const migration = readFileSync("supabase/migrations/20261208120000_marketing_newsletter_stats.sql", "utf8")
+    assert.match(migration, /status in \('sent', 'unsubscribed'\)/)
+    assert.match(migration, /status in \('queued', 'sending'\)/)
+    assert.match(migration, /grant execute on function public\.marketing_newsletter_stats\(uuid\[\]\) to service_role/)
+  })
+
+  it("polls send progress without re-rendering the whole page", () => {
+    const control = readFileSync("app/(admin)/admin/marketing/newsletters/send-control.tsx", "utf8")
+    assert.match(control, /getNewsletterSendProgress/)
+    assert.doesNotMatch(control, /setInterval\(\(\) => router\.refresh\(\)/)
+  })
+
+  it("keeps the newsletter window inside the one-minute cron tick", () => {
+    assert.equal(newsletterDeadlineMs(0), NEWSLETTER_TICK_DEADLINE_MS)
+    assert.equal(newsletterDeadlineMs(CRON_TICK_BUDGET_MS - 12_000), 12_000)
+    assert.equal(newsletterDeadlineMs(CRON_TICK_BUDGET_MS + 30_000), MIN_NEWSLETTER_WINDOW_MS)
+    assert.equal(CRON_TICK_BUDGET_MS < 60_000, true)
+  })
+
+  it("does not seed or write from marketing page loads", () => {
+    for (const page of ["newsletters/page.tsx", "newsletters/[id]/page.tsx", "calendar/page.tsx", "audiences/page.tsx"]) {
+      const source = readFileSync(`app/(admin)/admin/marketing/${page}`, "utf8")
+      assert.doesNotMatch(source, /ensureAbuDhabiMarketingSeeds/, page)
+    }
+    assert.match(readFileSync("lib/integrations/run-integration-cron.ts", "utf8"), /ensureAbuDhabiMarketingSeeds\(\)/)
   })
 })
 

@@ -13,11 +13,13 @@ import { isOperationsEmailKind } from "@/lib/operations/emails"
 import type { OperationsStockAllocation, OperationsStockLayer } from "@/lib/operations/stock"
 import { applyUnlinkedDealSalesToRemaining, stockLayerKey, summarizeMappedSuppliers } from "@/lib/operations/stock"
 import { createClient } from "@/lib/supabase/server"
+import { ADMIN_READ_TTL_MS, rememberTtl } from "@/lib/server/ttl-cache"
 import { eventSeasonLabel } from "@/lib/catalog/event-label"
 import { pickCurrentInvoice } from "@/lib/invoices/status"
 import { convertInvoiceAmountToUsd } from "@/lib/crm/deal-invoice-currency"
 import {
   delayMs,
+  fetchAllRows,
   isTransientPostgrestError,
   mapChunks,
   POSTGREST_IN_FILTER_SIZE,
@@ -241,6 +243,50 @@ async function fetchInChunks<T>(
   if (ids.length === 0) return []
   const nested = await mapChunks(ids, POSTGREST_IN_FILTER_SIZE, (chunk) => run(chunk))
   return nested.flat()
+}
+
+async function fetchAllInChunks<T>(
+  ids: string[],
+  loadPage: (
+    chunk: string[],
+    from: number,
+    to: number,
+  ) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+): Promise<T[]> {
+  return fetchInChunks(ids, async (chunk) => {
+    const { data, error } = await fetchAllRows<T>((from, to) => loadPage(chunk, from, to))
+    if (error) console.warn("[getOperationsSupportingData]", error.message)
+    return data
+  })
+}
+
+function textOrNull(value: unknown): string | null {
+  if (value == null) return null
+  return String(value)
+}
+
+function mapOperationsGuest(row: Record<string, unknown>, kind: "order" | "deal"): OperationsGuest {
+  return {
+    id: String(row.id ?? ""),
+    orderId: kind === "order" ? String(row.order_id ?? "") : null,
+    dealId: kind === "deal" ? String(row.deal_id ?? "") : null,
+    fullName: textOrNull(row.full_name),
+    email: textOrNull(row.email),
+    phone: textOrNull(row.phone),
+    nationality: textOrNull(row.nationality),
+    dateOfBirth: textOrNull(row.date_of_birth),
+    dietaryRequirements: textOrNull(row.dietary_requirements),
+    specialRequests: textOrNull(row.special_requests),
+    isLeadGuest: Boolean(row.is_lead_guest),
+    detailsComplete: Boolean(row.details_complete),
+    sortOrder: Number(row.sort_order ?? 0),
+    attendanceDay: textOrNull(row.attendance_day),
+    headshotPath: textOrNull(row.headshot_path),
+    tableNumber: textOrNull(row.table_number),
+    ticketNumber: textOrNull(row.ticket_number),
+    paddockTour: textOrNull(row.paddock_tour),
+    ticketStatus: textOrNull(row.ticket_status),
+  }
 }
 
 function invoiceStatusFromDeal(stage: string | null | undefined, orderStatus: string): string | null {
@@ -618,12 +664,15 @@ export async function getFinanceWorkflowRows(options?: { sinceIso?: string }): P
 }
 
 export async function getOperationsWorkflowRows(): Promise<OperationsBookingRow[]> {
-  const [orders, deals] = await Promise.all([
-    getWorkflowOrderRows(),
-    getUnlinkedDealWorkflowRows(OPERATIONS_DEAL_STAGES),
-  ])
-  const rows = mergeOrderAndDealRows(orders, deals).filter((row) => !isCancelledWorkflowRow(row))
-  return enrichOperationsBookings(rows)
+  noStore()
+  return rememberTtl("operations-workflow-rows", ADMIN_READ_TTL_MS, async () => {
+    const [orders, deals] = await Promise.all([
+      getWorkflowOrderRows(),
+      getUnlinkedDealWorkflowRows(OPERATIONS_DEAL_STAGES),
+    ])
+    const rows = mergeOrderAndDealRows(orders, deals).filter((row) => !isCancelledWorkflowRow(row))
+    return enrichOperationsBookings(rows)
+  })
 }
 
 function packageLabel(pkg: PackageEmbed | null | undefined, fallback: string): string {
@@ -635,6 +684,13 @@ function packageLabel(pkg: PackageEmbed | null | undefined, fallback: string): s
 
 export async function getWorkflowOrderRows(options?: { sinceIso?: string }): Promise<WorkflowOrderRow[]> {
   noStore()
+  const cacheKey = options?.sinceIso
+    ? `workflow-order-rows:${options.sinceIso.slice(0, 10)}`
+    : "workflow-order-rows:all"
+  return rememberTtl(cacheKey, ADMIN_READ_TTL_MS, () => loadWorkflowOrderRows(options))
+}
+
+async function loadWorkflowOrderRows(options?: { sinceIso?: string }): Promise<WorkflowOrderRow[]> {
   const supabase = await createClient()
   let orderQuery = supabase
     .from("orders")
@@ -1079,81 +1135,195 @@ export async function getSalesTrackerRows(): Promise<WorkflowOrderRow[]> {
   return mergeOrderAndDealRows(orders, deals)
 }
 
-export async function getOperationsSupportingData(): Promise<OperationsSupportingData> {
+const GUEST_COLUMNS =
+  "id, order_id, full_name, email, phone, nationality, date_of_birth, dietary_requirements, special_requests, is_lead_guest, details_complete, sort_order, attendance_day, headshot_path, table_number, ticket_number, paddock_tour, ticket_status"
+const DEAL_GUEST_COLUMNS =
+  "id, deal_id, full_name, email, phone, nationality, date_of_birth, dietary_requirements, special_requests, is_lead_guest, details_complete, sort_order, attendance_day, headshot_path, table_number, ticket_number, paddock_tour, ticket_status"
+
+export async function getOperationsSupportingData(scope?: {
+  orderIds?: string[]
+  dealIds?: string[]
+  unlinkedDealIds?: string[]
+}): Promise<OperationsSupportingData> {
   noStore()
   const supabase = await createClient()
+  const scoped = Boolean(scope)
+  const orderIds = [...new Set((scope?.orderIds ?? []).map((id) => id.trim()).filter(Boolean))]
+  const dealIds = [...new Set((scope?.dealIds ?? []).map((id) => id.trim()).filter(Boolean))]
+  const scopedUnlinkedDealIds = [
+    ...new Set((scope?.unlinkedDealIds ?? []).map((id) => id.trim()).filter(Boolean)),
+  ]
+  const skipOrderTables = scoped && orderIds.length === 0
+  const skipDealGuests = scoped && dealIds.length === 0
+
   const [
-    { data: guestRows },
-    { data: dealGuestRows },
-    { data: supplierRows },
-    { data: lineRows },
+    guestRows,
+    dealGuestRows,
+    supplierRows,
+    lineRows,
     { data: suppliers },
     { data: staff },
-    { data: orderRows },
-    emailsResult,
-    { data: unlinkedDeals },
+    orderRows,
+    emailRows,
+    unlinkedDeals,
   ] = await Promise.all([
-    supabase
-      .from("order_guests")
-      .select(
-        "id, order_id, full_name, email, phone, nationality, date_of_birth, dietary_requirements, special_requests, is_lead_guest, details_complete, sort_order, attendance_day, headshot_path, table_number, ticket_number, paddock_tour, ticket_status",
-      )
-      .order("sort_order"),
-    supabase
-      .from("deal_guests")
-      .select(
-        "id, deal_id, full_name, email, phone, nationality, date_of_birth, dietary_requirements, special_requests, is_lead_guest, details_complete, sort_order, attendance_day, headshot_path, table_number, ticket_number, paddock_tour, ticket_status",
-      )
-      .order("sort_order"),
-    supabase
-      .from("order_supplier_fulfilments")
-      .select(
-        "id, order_id, order_line_item_id, package_id, supplier_id, quantity, status, supplier_reference, expected_at, notes, packages(name), suppliers(name)",
-      )
-      .order("created_at"),
-    supabase
-      .from("order_line_items")
-      .select("id, order_id, package_id, description, quantity")
-      .order("sort_order"),
+    skipOrderTables
+      ? Promise.resolve([] as Array<Record<string, unknown>>)
+      : scoped
+        ? fetchAllInChunks<Record<string, unknown>>(orderIds, (chunk, from, to) =>
+            supabase
+              .from("order_guests")
+              .select(GUEST_COLUMNS)
+              .in("order_id", chunk)
+              .order("id")
+              .range(from, to),
+          )
+        : supabase
+            .from("order_guests")
+            .select(GUEST_COLUMNS)
+            .order("sort_order")
+            .then((res) => res.data ?? []),
+    skipDealGuests
+      ? Promise.resolve([] as Array<Record<string, unknown>>)
+      : scoped
+        ? fetchAllInChunks<Record<string, unknown>>(dealIds, (chunk, from, to) =>
+            supabase
+              .from("deal_guests")
+              .select(DEAL_GUEST_COLUMNS)
+              .in("deal_id", chunk)
+              .order("id")
+              .range(from, to),
+          )
+        : supabase
+            .from("deal_guests")
+            .select(DEAL_GUEST_COLUMNS)
+            .order("sort_order")
+            .then((res) => res.data ?? []),
+    skipOrderTables
+      ? Promise.resolve([] as Array<Record<string, unknown>>)
+      : scoped
+        ? fetchAllInChunks<Record<string, unknown>>(orderIds, (chunk, from, to) =>
+            supabase
+              .from("order_supplier_fulfilments")
+              .select(
+                "id, order_id, order_line_item_id, package_id, supplier_id, quantity, status, supplier_reference, expected_at, notes, packages(name), suppliers(name)",
+              )
+              .in("order_id", chunk)
+              .order("id")
+              .range(from, to),
+          )
+        : supabase
+            .from("order_supplier_fulfilments")
+            .select(
+              "id, order_id, order_line_item_id, package_id, supplier_id, quantity, status, supplier_reference, expected_at, notes, packages(name), suppliers(name)",
+            )
+            .order("created_at")
+            .then((res) => res.data ?? []),
+    skipOrderTables
+      ? Promise.resolve([] as Array<Record<string, unknown>>)
+      : scoped
+        ? fetchAllInChunks<Record<string, unknown>>(orderIds, (chunk, from, to) =>
+            supabase
+              .from("order_line_items")
+              .select("id, order_id, package_id, description, quantity")
+              .in("order_id", chunk)
+              .order("id")
+              .range(from, to),
+          )
+        : supabase
+            .from("order_line_items")
+            .select("id, order_id, package_id, description, quantity")
+            .order("sort_order")
+            .then((res) => res.data ?? []),
     supabase.from("suppliers").select("id, name").eq("active", true).order("name"),
     supabase
       .from("profiles")
       .select("id, full_name")
       .in("role", ["admin", "finance", "sales"])
       .order("full_name"),
-    supabase.from("orders").select("id, package_id, guests, packages(name)"),
-    supabase
-      .from("operations_emails")
-      .select("id, deal_id, order_id, kind, to_email, to_name, subject, sent_at, sent_by")
-      .order("sent_at", { ascending: false })
-      .limit(4000),
-    supabase
-      .from("deals")
-      .select("id")
-      .is("order_id", null)
-      .in("stage", [...OPERATIONS_DEAL_STAGES])
-      .limit(10000),
+    skipOrderTables
+      ? Promise.resolve([] as Array<Record<string, unknown>>)
+      : scoped
+        ? fetchAllInChunks<Record<string, unknown>>(orderIds, (chunk, from, to) =>
+            supabase
+              .from("orders")
+              .select("id, package_id, guests, packages(name)")
+              .in("id", chunk)
+              .order("id")
+              .range(from, to),
+          )
+        : supabase.from("orders").select("id, package_id, guests, packages(name)").then((res) => res.data ?? []),
+    scoped
+      ? (async () => {
+          const [byOrder, byDeal] = await Promise.all([
+            skipOrderTables
+              ? Promise.resolve([] as Array<Record<string, unknown>>)
+              : fetchAllInChunks<Record<string, unknown>>(orderIds, (chunk, from, to) =>
+                  supabase
+                    .from("operations_emails")
+                    .select("id, deal_id, order_id, kind, to_email, to_name, subject, sent_at, sent_by")
+                    .in("order_id", chunk)
+                    .order("id")
+                    .range(from, to),
+                ),
+            skipDealGuests
+              ? Promise.resolve([] as Array<Record<string, unknown>>)
+              : fetchAllInChunks<Record<string, unknown>>(dealIds, (chunk, from, to) =>
+                  supabase
+                    .from("operations_emails")
+                    .select("id, deal_id, order_id, kind, to_email, to_name, subject, sent_at, sent_by")
+                    .in("deal_id", chunk)
+                    .order("id")
+                    .range(from, to),
+                ),
+          ])
+          const seen = new Set<string>()
+          const merged: Array<Record<string, unknown>> = []
+          for (const row of [...byOrder, ...byDeal]) {
+            const id = String(row.id ?? "")
+            if (!id || seen.has(id)) continue
+            seen.add(id)
+            merged.push(row)
+          }
+          merged.sort((a, b) => String(b.sent_at ?? "").localeCompare(String(a.sent_at ?? "")))
+          return merged
+        })()
+      : supabase
+          .from("operations_emails")
+          .select("id, deal_id, order_id, kind, to_email, to_name, subject, sent_at, sent_by")
+          .order("sent_at", { ascending: false })
+          .limit(4000)
+          .then((res) => res.data ?? []),
+    scoped
+      ? Promise.resolve(scopedUnlinkedDealIds.map((id) => ({ id })))
+      : supabase
+          .from("deals")
+          .select("id")
+          .is("order_id", null)
+          .in("stage", [...OPERATIONS_DEAL_STAGES])
+          .limit(10000)
+          .then((res) => res.data ?? []),
   ])
 
-  const unlinkedDealIds = (unlinkedDeals ?? []).map((row) => String(row.id))
+  const unlinkedDealIds = (unlinkedDeals ?? []).map((row) => String((row as { id: string }).id))
   const dealLineRows =
     unlinkedDealIds.length > 0
-      ? await fetchInChunks(unlinkedDealIds, async (chunk) => {
-          const { data } = await supabase
+      ? await fetchAllInChunks<{
+          id: string
+          deal_id: string
+          package_id: string
+          quantity: number
+          supplier_id: string | null
+          fulfilment_cost_layer_id: string | null
+          packages: { name: string } | { name: string }[] | null
+        }>(unlinkedDealIds, (chunk, from, to) =>
+          supabase
             .from("deal_line_items")
             .select("id, deal_id, package_id, quantity, supplier_id, fulfilment_cost_layer_id, packages(name)")
             .in("deal_id", chunk)
-            .order("sort_order")
-          return (data ?? []) as Array<{
-            id: string
-            deal_id: string
-            package_id: string
-            quantity: number
-            supplier_id: string | null
-            fulfilment_cost_layer_id: string | null
-            packages: { name: string } | { name: string }[] | null
-          }>
-        })
+            .order("id")
+            .range(from, to),
+        )
       : []
   const dealLines: OperationsLineOption[] = dealLineRows.map((row) => ({
     id: String(row.id),
@@ -1163,28 +1333,34 @@ export async function getOperationsSupportingData(): Promise<OperationsSupportin
     description: one(row.packages)?.name ?? String(row.package_id),
     quantity: Number(row.quantity),
   }))
-  const nativeLineOrderIds = new Set((lineRows ?? []).map((row) => String(row.order_id)))
+  const nativeLineOrderIds = new Set((lineRows ?? []).map((row) => String((row as Record<string, unknown>).order_id ?? "")))
   const fallbackLines: OperationsLineOption[] = (orderRows ?? [])
-    .filter((row) => !nativeLineOrderIds.has(String(row.id)))
-    .map((row) => ({
-      id: `legacy:${row.id}`,
-      orderId: String(row.id),
-      packageId: String(row.package_id),
-      ledgerPackageId: String(row.package_id),
-      description:
-        one(row.packages as unknown as Array<{ name: string }> | null)?.name ??
-        String(row.package_id),
-      quantity: Number(row.guests),
-    }))
+    .filter((row) => !nativeLineOrderIds.has(String((row as Record<string, unknown>).id ?? "")))
+    .map((row) => {
+      const item = row as Record<string, unknown>
+      return {
+        id: `legacy:${String(item.id ?? "")}`,
+        orderId: String(item.id ?? ""),
+        packageId: String(item.package_id ?? ""),
+        ledgerPackageId: String(item.package_id ?? ""),
+        description:
+          one(item.packages as unknown as Array<{ name: string }> | null)?.name ??
+          String(item.package_id ?? ""),
+        quantity: Number(item.guests),
+      }
+    })
   const lines: OperationsLineOption[] = [
-    ...(lineRows ?? []).map((row) => ({
-      id: String(row.id),
-      orderId: String(row.order_id),
-      packageId: String(row.package_id),
-      ledgerPackageId: String(row.package_id),
-      description: String(row.description),
-      quantity: Number(row.quantity),
-    })),
+    ...(lineRows ?? []).map((row) => {
+      const item = row as Record<string, unknown>
+      return {
+        id: String(item.id ?? ""),
+        orderId: String(item.order_id ?? ""),
+        packageId: String(item.package_id ?? ""),
+        ledgerPackageId: String(item.package_id ?? ""),
+        description: String(item.description ?? ""),
+        quantity: Number(item.quantity),
+      }
+    }),
     ...fallbackLines,
     ...dealLines,
   ]
@@ -1262,65 +1438,25 @@ export async function getOperationsSupportingData(): Promise<OperationsSupportin
 
   return {
     guests: [
-      ...(guestRows ?? []).map((row) => ({
-        id: String(row.id),
-        orderId: String(row.order_id),
-        dealId: null,
-        fullName: row.full_name,
-        email: row.email,
-        phone: row.phone,
-        nationality: row.nationality,
-        dateOfBirth: row.date_of_birth,
-        dietaryRequirements: row.dietary_requirements,
-        specialRequests: row.special_requests,
-        isLeadGuest: Boolean(row.is_lead_guest),
-        detailsComplete: Boolean(row.details_complete),
-        sortOrder: Number(row.sort_order),
-        attendanceDay: (row as { attendance_day?: string | null }).attendance_day ?? null,
-        headshotPath: (row as { headshot_path?: string | null }).headshot_path ?? null,
-        tableNumber: (row as { table_number?: string | null }).table_number ?? null,
-        ticketNumber: (row as { ticket_number?: string | null }).ticket_number ?? null,
-        paddockTour: (row as { paddock_tour?: string | null }).paddock_tour ?? null,
-        ticketStatus: (row as { ticket_status?: string | null }).ticket_status ?? null,
-      })),
-      ...(dealGuestRows ?? []).map((row) => ({
-        id: String(row.id),
-        orderId: null,
-        dealId: String(row.deal_id),
-        fullName: row.full_name,
-        email: row.email,
-        phone: row.phone,
-        nationality: row.nationality,
-        dateOfBirth: row.date_of_birth,
-        dietaryRequirements: row.dietary_requirements,
-        specialRequests: row.special_requests,
-        isLeadGuest: Boolean(row.is_lead_guest),
-        detailsComplete: Boolean(row.details_complete),
-        sortOrder: Number(row.sort_order),
-        attendanceDay: (row as { attendance_day?: string | null }).attendance_day ?? null,
-        headshotPath: (row as { headshot_path?: string | null }).headshot_path ?? null,
-        tableNumber: (row as { table_number?: string | null }).table_number ?? null,
-        ticketNumber: (row as { ticket_number?: string | null }).ticket_number ?? null,
-        paddockTour: (row as { paddock_tour?: string | null }).paddock_tour ?? null,
-        ticketStatus: (row as { ticket_status?: string | null }).ticket_status ?? null,
-      })),
+      ...(guestRows ?? []).map((row) => mapOperationsGuest(row as Record<string, unknown>, "order")),
+      ...(dealGuestRows ?? []).map((row) => mapOperationsGuest(row as Record<string, unknown>, "deal")),
     ],
     supplierRows: (supplierRows ?? []).map((row) => ({
       id: String(row.id),
-      orderId: String(row.order_id),
-      orderLineItemId: row.order_line_item_id,
-      packageId: String(row.package_id),
+      orderId: String(row.order_id ?? ""),
+      orderLineItemId: textOrNull(row.order_line_item_id),
+      packageId: String(row.package_id ?? ""),
       packageName:
         one(row.packages as unknown as Array<{ name: string }> | null)?.name ??
-        String(row.package_id),
-      supplierId: row.supplier_id,
+        String(row.package_id ?? ""),
+      supplierId: textOrNull(row.supplier_id),
       supplierName:
         one(row.suppliers as unknown as Array<{ name: string }> | null)?.name ?? null,
       quantity: Number(row.quantity),
-      status: String(row.status),
-      supplierReference: row.supplier_reference,
-      expectedAt: row.expected_at,
-      notes: row.notes,
+      status: String(row.status ?? ""),
+      supplierReference: textOrNull(row.supplier_reference),
+      expectedAt: textOrNull(row.expected_at),
+      notes: textOrNull(row.notes),
     })),
     lines,
     stockLayers,
@@ -1330,9 +1466,9 @@ export async function getOperationsSupportingData(): Promise<OperationsSupportin
       id: String(row.id),
       name: row.full_name || "CMS user",
     })),
-    emails: (emailsResult.data ?? [])
+    emails: (emailRows ?? [])
       .filter((row): row is typeof row & { kind: OperationsEmailHistoryRow["kind"] } =>
-        isOperationsEmailKind(String(row.kind)),
+        isOperationsEmailKind(String((row as { kind?: unknown }).kind)),
       )
       .map((row) => ({
         id: String(row.id),

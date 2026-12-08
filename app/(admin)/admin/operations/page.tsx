@@ -35,18 +35,23 @@ async function OperationsPageBody({
 }) {
   await requireCmsPermission("operations.view")
   const { tab, booking, deal } = await searchParams
-  const [profile, rows, supporting, templates, calendarEntries] = await Promise.all([
+  const [profile, rows, templates, calendarEntries] = await Promise.all([
     getPortalProfile(),
     getOperationsWorkflowRows(),
-    getOperationsSupportingData(),
     loadOperationsEmailTemplates(),
     loadOperationsCalendarEntries(),
   ])
-  const [contacts, proofs] = await Promise.all([
+  const orderIds = rows.filter((row) => !String(row.id).startsWith("deal:")).map((row) => String(row.id))
+  const dealIds = rows.map((row) => row.dealId).filter((id): id is string => Boolean(id))
+  const unlinkedDealIds = rows
+    .filter((row) => String(row.id).startsWith("deal:") && row.dealId)
+    .map((row) => String(row.dealId))
+  const [supporting, contacts, proofs] = await Promise.all([
+    getOperationsSupportingData({ orderIds, dealIds, unlinkedDealIds }),
     loadOperationsAccountContacts(rows.map((row) => row.accountId).filter((id): id is string => Boolean(id))),
     loadOperationsDeliveryProofs(
       rows.map((row) => row.id),
-      rows.map((row) => row.dealId).filter((id): id is string => Boolean(id)),
+      dealIds,
     ),
   ])
   return (

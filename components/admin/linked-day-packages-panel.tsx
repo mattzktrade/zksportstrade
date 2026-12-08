@@ -155,7 +155,7 @@ function QuickAddDialog({
     if (sellOnWix && wixMultiplier.trim() !== "") {
       const n = Number(wixMultiplier)
       if (!Number.isFinite(n) || n <= 0) {
-        toast.error("Wix price multiplier must be a positive number (e.g. 1.1).")
+        toast.error("Website price multiplier must be a positive number (e.g. 1.1).")
         return
       }
       mult = n
@@ -164,13 +164,13 @@ function QuickAddDialog({
     if (sellOnWix && wixManualPrice.trim() !== "") {
       const n = Number(wixManualPrice)
       if (!Number.isFinite(n) || n < 0) {
-        toast.error("Manual Wix price must be zero or a positive number.")
+        toast.error("Manual website price must be zero or a positive number.")
         return
       }
       manualWix = n
     }
     if (sellOnWix && !isEnquiry && price == null && manualWix == null) {
-      toast.error("Sell on Wix needs a trade price or a manual Wix price.")
+      toast.error("Sell on the website needs a trade price or a manual website price.")
       return
     }
 
@@ -213,11 +213,7 @@ function QuickAddDialog({
         return
       }
       const msg = res.message ?? `${addDurationTitle(duration)} package created.`
-      if (/Wix product was not created|Wix API is not configured/i.test(msg)) {
-        toast.message(msg, { duration: 12000 })
-      } else {
-        toast.success(msg)
-      }
+      toast.success(msg)
       onClose()
       router.refresh()
     })
@@ -292,7 +288,7 @@ function QuickAddDialog({
                   onChange={(e) => setSellOnWix(e.target.checked)}
                   disabled={isEnquiry}
                 />
-                Sell on Wix
+                Sell on website
               </label>
             </div>
           </div>
@@ -300,11 +296,11 @@ function QuickAddDialog({
           {sellOnWix && !isEnquiry ? (
             <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-3">
               <p className="text-[11px] text-muted-foreground leading-relaxed">
-                Creates the Wix Stores product on save. Set a multiplier and/or a manual Wix price.
+                Sets website visibility and price in the CRM. It is not sent to an external store.
               </p>
               <div className="grid grid-cols-2 gap-3">
                 <label className="block text-xs text-muted-foreground">
-                  Wix multiplier
+                  Website multiplier
                   <input
                     value={wixMultiplier}
                     onChange={(e) => setWixMultiplier(e.target.value)}
@@ -313,7 +309,7 @@ function QuickAddDialog({
                   />
                 </label>
                 <label className="block text-xs text-muted-foreground">
-                  Manual Wix price
+                  Manual website price
                   <input
                     value={wixManualPrice}
                     onChange={(e) => setWixManualPrice(e.target.value)}

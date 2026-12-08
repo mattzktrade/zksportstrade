@@ -8,14 +8,12 @@ import {
   loadAudienceUniverse,
 } from "@/lib/crm/marketing-audiences-store"
 import { listMarketingNewsletters, listRacesForMarketing } from "@/lib/crm/marketing-newsletters-store"
-import { ensureAbuDhabiMarketingSeeds } from "@/lib/crm/marketing-seeds"
 import { MarketingAudiencesClient } from "./audiences-client"
 
 export const dynamic = "force-dynamic"
 
 export default async function MarketingAudiencesPage() {
   await requireAdmin()
-  await ensureAbuDhabiMarketingSeeds()
   let loaded: {
     audiences: Awaited<ReturnType<typeof listMarketingAudiences>>
     events: Awaited<ReturnType<typeof listRacesForMarketing>>

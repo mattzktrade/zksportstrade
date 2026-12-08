@@ -8,8 +8,17 @@ import {
   writeCatalogClientCache,
 } from "@/lib/admin/catalog-client-cache"
 import { fetchAdminCatalogList } from "@/app/(admin)/actions"
-import { CatalogNewPackage } from "./catalog-new-package"
-import { InventoryWorkspace } from "@/components/admin/inventory-workspace"
+import nextDynamic from "next/dynamic"
+import { PageLoadingSpinner } from "@/components/page-loading-spinner"
+
+const CatalogNewPackage = nextDynamic(
+  () => import("./catalog-new-package").then((m) => ({ default: m.CatalogNewPackage })),
+  { loading: () => <PageLoadingSpinner /> },
+)
+const InventoryWorkspace = nextDynamic(
+  () => import("@/components/admin/inventory-workspace").then((m) => ({ default: m.InventoryWorkspace })),
+  { loading: () => <PageLoadingSpinner /> },
+)
 
 export function CatalogInventoryClient({ races }: { races: AdminRaceOption[] }) {
   const [rows, setRows] = useState<AdminPackageRow[]>([])

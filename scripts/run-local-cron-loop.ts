@@ -1,6 +1,5 @@
 /**
- * Integration cron loop outside `next dev` so Turbopack never serves a stale module graph
- * that still double-counts offline Salesforce sales (−8 inventory per tick).
+ * Integration cron loop outside `next dev` so Turbopack never serves a stale module graph.
  */
 import { config } from "dotenv"
 import { resolve } from "node:path"
@@ -26,16 +25,9 @@ async function tick(): Promise<void> {
   try {
     const { runIntegrationCronJob } = await import("../lib/integrations/run-integration-cron")
     const result = await runIntegrationCronJob()
-    const applied = result.salesforceInventory.closedWon?.lineItemsApplied ?? 0
-    const adjusted = result.salesforceInventory.adjusted
-    const healed = result.linkedInventoryHeal?.packagesFixed ?? 0
     const drained = result.completed
-    const parts = [`${drained} sync job(s)`]
-    if (applied > 0) parts.push(`${applied} offline sale(s)`)
-    if (adjusted > 0) parts.push(`${adjusted} inventory adjust(s)`)
-    if (healed > 0) parts.push(`${healed} linked heal(s)`)
     console.log(
-      `[local-cron] ${new Date().toISOString()} done in ${Date.now() - started}ms — ${parts.join(", ")}`,
+      `[local-cron] ${new Date().toISOString()} done in ${Date.now() - started}ms — ${drained} sync job(s)`,
     )
   } catch (e) {
     console.error("[local-cron] tick failed:", e instanceof Error ? e.message : e)

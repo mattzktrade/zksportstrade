@@ -1,10 +1,12 @@
 "use client"
 
-import { useEffect, useTransition } from "react"
+import { useEffect, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { Pause, Play, Send } from "lucide-react"
 import { toast } from "sonner"
+import type { NewsletterSendProgress } from "@/lib/crm/marketing-newsletter-stats"
 import {
+  getNewsletterSendProgress,
   resumeMarketingNewsletterSending,
   startMarketingNewsletterSending,
   stopMarketingNewsletterSending,
@@ -14,14 +16,39 @@ import { cn } from "@/lib/utils"
 
 const REFRESH_MS = 10_000
 
-/** Refresh server data while a send is running so progress moves on its own. */
-export function useRefreshWhileSending(active: boolean) {
+/**
+ * Poll send counts while newsletters are sending so progress moves on its own.
+ * Only re-renders the page once a send stops or finishes.
+ */
+export function useLiveNewsletterProgress(sendingIds: string[]): Map<string, NewsletterSendProgress> {
   const router = useRouter()
+  const [live, setLive] = useState<Map<string, NewsletterSendProgress>>(() => new Map())
+  const key = [...sendingIds].sort().join(",")
   useEffect(() => {
-    if (!active) return
-    const timer = window.setInterval(() => router.refresh(), REFRESH_MS)
-    return () => window.clearInterval(timer)
-  }, [active, router])
+    if (!key) return
+    const ids = key.split(",")
+    let cancelled = false
+    let inFlight = false
+    const timer = window.setInterval(async () => {
+      if (inFlight || document.hidden) return
+      inFlight = true
+      try {
+        const rows = await getNewsletterSendProgress({ newsletterIds: ids })
+        if (cancelled) return
+        setLive(new Map(rows.map((row) => [row.id, row])))
+        if (rows.some((row) => newsletterSendControl(row.status) !== "stop")) router.refresh()
+      } catch {
+        /* next tick retries */
+      } finally {
+        inFlight = false
+      }
+    }, REFRESH_MS)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [key, router])
+  return live
 }
 
 export function NewsletterSendButton({

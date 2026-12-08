@@ -17,6 +17,34 @@ function contactHint(accountName: string, contact: CrmContactOption): string {
   return bits.join(" · ")
 }
 
+/** Keep the account already on a deal/enquiry so the picker can show it without loading every CRM row. */
+export function crmAccountOptionFromListedParty(input: {
+  accountId: string | null | undefined
+  accountName?: string | null
+  contactId?: string | null
+  contactName?: string | null
+  contactEmail?: string | null
+  contactPhone?: string | null
+}): CrmAccountOption | null {
+  const id = String(input.accountId ?? "").trim()
+  if (!id) return null
+  const contactId = String(input.contactId ?? "").trim()
+  return {
+    id,
+    name: String(input.accountName ?? "").trim() || "Account",
+    contacts: contactId
+      ? [
+          {
+            id: contactId,
+            full_name: String(input.contactName ?? "").trim() || "Contact",
+            email: input.contactEmail ?? null,
+            phone: input.contactPhone ?? null,
+          },
+        ]
+      : [],
+  }
+}
+
 export function mergeCrmAccountOptions(accounts: CrmAccountOption[]): CrmAccountOption[] {
   const byId = new Map<string, CrmAccountOption>()
   for (const account of accounts) {

@@ -36,16 +36,10 @@ import {
   type PackageSalesBreakdown,
 } from "@/lib/admin/package-sales-breakdown"
 import type { LinkedInventoryPackage, LinkedInventoryShellPackage } from "@/lib/admin/linked-inventory"
-import { getSalesforceConfig, isSalesforceConfigured } from "@/lib/integrations/salesforce/config"
-import {
-  readSfInventorySnapshotsBulk,
-  type SfInventorySnapshot,
-} from "@/lib/integrations/salesforce/inventory-snapshot"
 import { eventSeasonLabel } from "@/lib/catalog/event-label"
 import { isEventCategory, type EventCategory } from "@/lib/catalog/event-categories"
 import { officialCircuitNameForRaceId, isMissingRaceCircuitColumnError } from "@/lib/catalog/race-circuit"
 import { retailPriceFromTrade } from "@/lib/integrations/retail-price"
-import { getSalesforceConnectionStatus, getStoredInstanceUrl } from "@/lib/integrations/salesforce/settings-store"
 
 const AGENT_PROFILE_COLUMNS =
   "id, email, full_name, company_name, company_type, mobile, role, approval_status, created_at" as const
@@ -60,7 +54,8 @@ export type AdminPackageRow = DbPackage & {
   /** Sum of layer quantities — populated on list loads that skip full cost_layers. */
   layer_units_purchased?: number
   sales_breakdown: PackageSalesBreakdown
-  salesforce_inventory: SfInventorySnapshot | null
+  /** Always null. Kept so catalog rows keep a stable shape after Salesforce disconnect. */
+  salesforce_inventory: null
   effective_website_price?: number | null
   fulfilment_sold_by_layer?: Record<string, number>
   canonical_availability?: {
@@ -575,9 +570,9 @@ export async function getAdminPackageById(packageId: string): Promise<AdminPacka
 
 /**
  * Fast catalog list — slim package columns plus bought/sold movement totals.
- * Full cost-layer rows and Wix listings still load on the product page.
+ * Full cost-layer rows still load on the product page.
  */
-export async function getAdminCatalogListRows(options?: {
+export async function getAdminCatalogListRows(_options?: {
   includeSalesforceInventory?: boolean
 }): Promise<AdminPackageRow[]> {
   const supabase = await createClient()
@@ -600,12 +595,9 @@ export async function getAdminCatalogListRows(options?: {
   )
   const invBy = new Map((inv ?? []).map((i: DbInventory) => [i.package_id, i]))
   const packageIds = packages.map((p) => p.id)
-  const [layerTotalsByPkg, salesByPkg, sfInventoryByProduct] = await Promise.all([
+  const [layerTotalsByPkg, salesByPkg] = await Promise.all([
     getCostLayerQuantityTotalsByPackage(packageIds),
     getPackageSalesBreakdownByPackage(packageIds),
-    options?.includeSalesforceInventory
-      ? getSalesforceInventorySnapshotsForPackages(packages)
-      : Promise.resolve(new Map<string, SfInventorySnapshot>()),
   ])
   const rows = packages.map((p) => {
     const inventory = invBy.get(p.id) ?? null
@@ -649,10 +641,7 @@ export async function getAdminCatalogListRows(options?: {
     cost_summary: null,
     layer_units_purchased: bought,
     sales_breakdown: sales,
-    salesforce_inventory:
-      p.salesforce_product_id?.trim()
-        ? (sfInventoryByProduct.get(p.salesforce_product_id.trim()) ?? null)
-        : null,
+    salesforce_inventory: null,
     }
     return packageRow as AdminPackageRow
   })
@@ -661,11 +650,11 @@ export async function getAdminCatalogListRows(options?: {
 }
 
 /**
- * Options for {@link getAdminPackageRows}. Salesforce inventory and full cost layers are
- * skipped by default so the catalog page loads fast — CSV export opts in via a follow-up fetch.
+ * Options for {@link getAdminPackageRows}. Full cost layers are skipped by default
+ * so the catalog page loads fast — CSV export opts in via a follow-up fetch.
  */
 export type GetAdminPackageRowsOptions = {
-  /** When true, bulk-read Salesforce Product2 for every package. */
+  /** Unused. Salesforce inventory reads are retired. */
   includeSalesforceInventory?: boolean
   /** When true, load full cost layer rows (heavier). Default false for catalog list. */
   includeCostLayers?: boolean
@@ -690,13 +679,10 @@ export async function getAdminPackageRows(
   const invBy = new Map((inv ?? []).map((i: DbInventory) => [i.package_id, i]))
   const packageIds = packages.map((p) => p.id)
   const includeCostLayers = options?.includeCostLayers === true
-  const [layersByPkg, layerTotalsByPkg, salesByPkg, sfInventoryByProduct, availabilityRows, guestGuideById] = await Promise.all([
+  const [layersByPkg, layerTotalsByPkg, salesByPkg, availabilityRows, guestGuideById] = await Promise.all([
     includeCostLayers ? getCostLayersByPackage(packageIds) : Promise.resolve(new Map<string, CostLayerRow[]>()),
     includeCostLayers ? Promise.resolve(new Map<string, { quantity_purchased: number; quantity_remaining: number }>()) : getCostLayerQuantityTotalsByPackage(packageIds),
     getPackageSalesBreakdownByPackage(packageIds),
-    options?.includeSalesforceInventory
-      ? getSalesforceInventorySnapshotsForPackages(packages)
-      : Promise.resolve(new Map<string, SfInventorySnapshot>()),
     getNativePackageAvailability(packageIds),
     loadGuestGuideFields(supabase, packageIds, { includeContent: false }),
   ])
@@ -729,37 +715,12 @@ export async function getAdminPackageRows(
         p.retail_price_multiplier,
         p.wix_retail_price,
       ),
-      salesforce_inventory:
-        p.salesforce_product_id?.trim() ? (sfInventoryByProduct.get(p.salesforce_product_id.trim()) ?? null) : null,
+      salesforce_inventory: null,
     }
     return attachCanonicalAvailability(packageRow, availabilityByPackage.get(p.id))
   })
   applyEffectiveSellable(rows)
   return rows
-}
-
-async function getSalesforceInventorySnapshotsForPackages(
-  packages: DbPackage[],
-): Promise<Map<string, SfInventorySnapshot>> {
-  if (!isSalesforceConfigured()) return new Map()
-  const connection = await getSalesforceConnectionStatus()
-  if (!connection.connected) return new Map()
-
-  const instanceUrl = (await getStoredInstanceUrl()) ?? process.env.SALESFORCE_INSTANCE_URL?.trim() ?? ""
-  const config = getSalesforceConfig(instanceUrl || undefined)
-  if (!config) return new Map()
-
-  const productIds = packages
-    .map((pkg) => pkg.salesforce_product_id?.trim() ?? "")
-    .filter(Boolean)
-  if (productIds.length === 0) return new Map()
-
-  try {
-    return await readSfInventorySnapshotsBulk(productIds, config)
-  } catch (e) {
-    console.warn("[admin] Salesforce inventory snapshot unavailable:", e instanceof Error ? e.message : e)
-    return new Map()
-  }
 }
 
 export type InventoryHoldRow = {

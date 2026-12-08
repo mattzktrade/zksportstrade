@@ -14,7 +14,7 @@ import {
   type LinkedSellableMember,
   type PackageSalesBreakdown,
 } from "../lib/admin/package-sales-breakdown"
-import { computeLinkedStockSourceAttributedSold } from "../lib/integrations/salesforce/stock-sources"
+import { computeLinkedStockSourceAttributedSold } from "../lib/inventory/linked-stock-source-sold"
 
 function sold(packageId: string, qty: number): PackageSalesBreakdown {
   const b = emptyPackageSalesBreakdown(packageId)
@@ -194,6 +194,8 @@ test("proposal-stage pipeline is not stored as reserving demand", () => {
 
 test("catalog sales counts page past the 1000-row cap", () => {
   const queries = readFileSync("lib/admin/package-sales-breakdown-queries.ts", "utf8")
+  assert.match(queries, /package_sales_breakdown_batch/)
+  assert.match(queries, /loadBreakdownFromRows/)
   assert.match(queries, /fetchAllRows/)
   assert.match(queries, /\.order\("id"\)/)
   assert.match(queries, /\.range\(from, to\)/)

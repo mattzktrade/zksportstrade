@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server"
 import { safeEqualStrings } from "@/lib/crypto/timing-safe"
 
+// The tick aims to finish in ~50s (lib/integrations/cron-budget.ts); this is only the hard stop.
+// A kill mid-newsletter-send leaves claimed rows that requeue after 15 minutes.
+export const maxDuration = 300
+
 export async function GET(request: Request) {
   const secret = process.env.CRON_SECRET?.trim()
   if (!secret) {

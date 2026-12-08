@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import {
   buildAccountFacts,
+  loadAccountFactsInput,
   eventFactMatches,
   primaryEventRelationship,
   type AccountFactsInput,
@@ -181,6 +182,61 @@ describe("account facts", () => {
     assert.equal(facts.hasLiveBooking, false)
     assert.equal(facts.events.get("abu-dhabi-2026")?.booked ?? false, false)
     assert.equal(facts.dealCount, 1)
+  })
+
+  it("prefers crm_account_facts_payload when the RPC returns a payload", async () => {
+    const payload = {
+      deals: [deal()],
+      dealLines: [{ deal_id: "d1", race_id: "abu-dhabi-2026" }],
+      orders: [],
+      tickets: [],
+      interests: [],
+    }
+    const loaded = await loadAccountFactsInput(
+      {
+        from: () => {
+          throw new Error("paged load should not run")
+        },
+        rpc: async () => ({ data: payload, error: null }),
+      },
+      [{ id: "a1", portal_profile_id: null }],
+      async () => {
+        throw new Error("paged load should not run")
+      },
+    )
+    assert.equal(loaded.deals.length, 1)
+    assert.equal(loaded.deals[0]?.id, "d1")
+    assert.equal(loaded.dealLines[0]?.race_id, "abu-dhabi-2026")
+  })
+
+  it("pages the five tables when the facts RPC is missing", async () => {
+    const chain = () => {
+      const api: {
+        select: () => typeof api
+        order: () => typeof api
+        or: () => typeof api
+        range: () => Promise<{ data: []; error: null }>
+      } = {
+        select: () => api,
+        order: () => api,
+        or: () => api,
+        range: async () => ({ data: [], error: null }),
+      }
+      return api
+    }
+    const loaded = await loadAccountFactsInput(
+      {
+        from: () => chain(),
+        rpc: async () => ({ data: null, error: { message: "function not found" } }),
+      },
+      [{ id: "a1", portal_profile_id: null }],
+      async (page) => {
+        const result = await page(0, 999)
+        return { data: result.data ?? [], error: result.error }
+      },
+    )
+    assert.deepEqual(loaded.deals, [])
+    assert.deepEqual(loaded.orders, [])
   })
 
   it("keeps hand-marked interest separate from enquiries", () => {

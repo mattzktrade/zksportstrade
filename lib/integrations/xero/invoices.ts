@@ -1,9 +1,7 @@
 import { sendXeroInvoiceEmail } from "@/lib/email/send-xero-invoice"
 import { loadDealClientCcEmails } from "@/lib/booking-forms/deal-cc-emails"
 import { enqueueOpportunityOutcomeServer } from "@/lib/integrations/enqueue-server"
-import { attachInvoicePdfToOpportunity } from "@/lib/integrations/salesforce/invoice-file"
-import { xeroFetchInvoicePdf, xeroRequest, xeroCallsUsedThisProcess, XERO_PROCESS_CALL_BUDGET } from "@/lib/integrations/xero/client"
-import { isXeroRateLimitCooldownActive } from "@/lib/integrations/xero/settings-store"
+import { xeroRequest } from "@/lib/integrations/xero/client"
 import {
   bookingFormSnapshotInvoiceLines,
   dealLinesToXeroSourceLines,
@@ -222,42 +220,6 @@ async function findOrCreateXeroContact(input: {
   return id
 }
 
-/** Best-effort: attach Xero invoice PDF to the linked Salesforce Opportunity. */
-async function syncInvoicePdfToSalesforce(orderId: string): Promise<void> {
-  if (await isXeroRateLimitCooldownActive()) return
-  if (xeroCallsUsedThisProcess() + 1 >= XERO_PROCESS_CALL_BUDGET) return
-
-  const admin = createAdminClient()
-  if (!admin) return
-
-  const { data: order } = await admin
-    .from("orders")
-    .select("reference, salesforce_opportunity_id")
-    .eq("id", orderId)
-    .maybeSingle()
-  const opportunityId = order?.salesforce_opportunity_id?.trim()
-  if (!order || !opportunityId) return
-
-  const invoices = await loadOrderInvoices(admin, orderId)
-  const inv = invoices.find((row) => row.xero_invoice_id) ?? null
-  if (!inv?.xero_invoice_id) return
-
-  try {
-    const pdf = await xeroFetchInvoicePdf(inv.xero_invoice_id)
-    await attachInvoicePdfToOpportunity({
-      opportunityId,
-      orderReference: order.reference,
-      xeroInvoiceNumber: inv.xero_invoice_number ?? null,
-      pdf,
-    })
-  } catch (e) {
-    console.warn(
-      "[salesforce] Invoice PDF attach skipped:",
-      e instanceof Error ? e.message : e,
-    )
-  }
-}
-
 async function loadDealInvoicePricedLines(
   admin: NonNullable<ReturnType<typeof createAdminClient>>,
   dealId: string,
@@ -385,7 +347,6 @@ export async function createXeroInvoiceForOrder(
         })
         .eq("id", inv.id)
     }
-    await syncInvoicePdfToSalesforce(orderId)
     return { xeroInvoiceId: inv.xero_invoice_id, xeroInvoiceNumber: inv.xero_invoice_number ?? null }
   }
 
@@ -740,8 +701,6 @@ export async function createXeroInvoiceForOrder(
         .eq("id", inv.id)
     }
   }
-
-  await syncInvoicePdfToSalesforce(orderId)
 
   return {
     xeroInvoiceId: xeroInv.InvoiceID,

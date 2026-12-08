@@ -2,7 +2,6 @@ import { requireCmsPermission } from "@/lib/admin/require-admin"
 import { hasCmsPermission } from "@/lib/auth/permissions"
 import { listCmsStaffUsers } from "@/lib/admin/settings-users"
 import { getXeroConnectionStatus } from "@/lib/integrations/xero/settings-store"
-import { isWixConfigured } from "@/lib/integrations/wix/config"
 import { SettingsClient, type SettingsIntegrationCard } from "./settings-client"
 
 export const dynamic = "force-dynamic"
@@ -20,7 +19,6 @@ export default async function SettingsPage({
     canManageUsers ? listCmsStaffUsers() : Promise.resolve([]),
     getXeroConnectionStatus(),
   ])
-  const wix = isWixConfigured()
 
   const integrations: SettingsIntegrationCard[] = [
     {
@@ -35,15 +33,6 @@ export default async function SettingsPage({
           ? "Ready to connect"
           : "Not configured",
       connected: xero.connected,
-    },
-    {
-      href: "/admin/integrations/wix",
-      title: "Wix",
-      description: wix
-        ? "Website stock, retail prices, and paid consumer orders on zk-sports.com."
-        : "Website stock and paid consumer orders. Disconnected while the website is replaced.",
-      status: wix ? "API keys configured" : "Disconnected",
-      connected: wix,
     },
     {
       href: "/admin/mcp",

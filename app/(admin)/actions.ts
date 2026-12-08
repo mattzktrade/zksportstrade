@@ -13,7 +13,6 @@ import {
   resolveInventoryGroupId,
 } from "@/lib/catalog/inventory-group"
 import { mapLinkSharedInventoryError, resolveLinkSharedInventoryRoles } from "@/lib/inventory/link-shared-inventory"
-import { ensureShellSingleTicketsForParent } from "@/lib/catalog/ensure-shell-single-tickets"
 import { generatePackageIdFromRaceAndName } from "@/lib/catalog/generate-package-id"
 import { isPaddockClubPackageName } from "@/lib/catalog/paddock-club"
 import { inferPackageDurationFromName, isValidPackageDuration } from "@/lib/catalog/package-duration"
@@ -40,11 +39,10 @@ import { loadSourcingEnquirySnapshots } from "@/lib/crm/sourcing-notifications"
 import { executeBookingApproval } from "@/lib/booking-approval/execute-approval"
 import { mapPlaceOrderError } from "@/lib/orders/place-order-errors"
 import { getPortalProfile } from "@/lib/supabase/profile"
-import { withTimeout } from "@/lib/supabase/session-guard"
 import { hasCmsPermission, isCmsStaff, type CmsPermission } from "@/lib/auth/permissions"
 import { applyDealLedgerImportBatch } from "@/lib/crm/imports/deal-ledger-apply"
 import { isInvoiceWorkflowStatus, normalizeInvoiceStatus, type InvoiceWorkflowStatus } from "@/lib/invoices/status"
-import { enqueuePackageInventoryChannelSync, enqueueProductUpsert } from "@/lib/integrations/enqueue"
+import { enqueuePackageInventoryChannelSync } from "@/lib/integrations/enqueue"
 import { repairLinkedGroupInventory } from "@/lib/inventory/repair-linked-group"
 import { prepareOrderCancelRelease } from "@/lib/inventory/prepare-order-cancel-release"
 import {
@@ -87,16 +85,6 @@ import { isNativePlatformMode } from "@/lib/platform/runtime-mode"
 import { enqueueOpportunityOutcomeServer, enqueueOrderIntegrationsServer } from "@/lib/integrations/enqueue-server"
 import { drainOutboxNow } from "@/lib/integrations/schedule-drain"
 import { processIntegrationOutbox } from "@/lib/integrations/process-outbox"
-import { pullInventoryFromSalesforce } from "@/lib/integrations/salesforce/pull-inventory-from-salesforce"
-import { syncPackageToSalesforce } from "@/lib/integrations/salesforce/products"
-import { isSalesforceConfigured } from "@/lib/integrations/salesforce/config"
-import { getSalesforceConnectionStatus } from "@/lib/integrations/salesforce/settings-store"
-import { syncPackageCatalogToWix } from "@/lib/integrations/wix/catalog-sync"
-import { createWixProductForPackage as createWixProductForPackageApi } from "@/lib/integrations/wix/create-product"
-import { isWixConfigured } from "@/lib/integrations/wix/config"
-import { deleteWixProductsForPackage } from "@/lib/integrations/wix/delete-product"
-import { deleteSalesforceProductForPackage } from "@/lib/integrations/salesforce/delete-product"
-import type { WixChannelListingRow } from "@/lib/admin/wix-channel-listings"
 import {
   createdDealPipeline,
   enquirySelectableStageLabel,
@@ -127,13 +115,7 @@ type PackageSyncActionResult =
   | ({ ok: true; message?: string; integration?: PackageIntegrationSnapshot })
   | ({ ok: false; message: string; integration?: PackageIntegrationSnapshot })
 
-/** Coalesce overlapping admin "Queue Salesforce sync" clicks on the same package. */
-const packageSyncInFlight = new Map<string, Promise<unknown>>()
-
 type UrlActionResult = { ok: true; url: string } | { ok: false; message: string }
-type WixListingSaveResult =
-  | { ok: true; message?: string; listing?: WixChannelListingRow }
-  | { ok: false; message: string }
 
 const PRODUCT_CODE_RE = /^[^\s].{0,63}$/
 const UUID_RE =
@@ -238,6 +220,18 @@ function linkedDayCostErrorMessage(message: string): string {
   return message
 }
 
+/** Every cost layer needs a purchase order; create one for any layer saved without. */
+async function ensureLayerPurchaseOrdersBestEffort(packageId: string | null | undefined) {
+  const id = packageId?.trim()
+  if (!id) return
+  try {
+    const { ensurePurchaseOrdersForPackageLayers } = await import("@/lib/admin/purchase-orders")
+    await ensurePurchaseOrdersForPackageLayers(id)
+  } catch (error) {
+    console.warn("[purchase-order] auto-create skipped:", error instanceof Error ? error.message : error)
+  }
+}
+
 async function addCostLayerWithSourcePackage(
   supabase: Awaited<ReturnType<typeof createClient>>,
   input: CostLayerRpcInput,
@@ -335,29 +329,7 @@ async function reconcileInventoryAfterCostLayerChange(
 
   if (groupId) {
     // Linked stock is updated in the database when the layer changes.
-    // Salesforce is retired, so do not rewrite the group or call out to it here.
     return
-  }
-
-  if (isSalesforceConfigured()) {
-    try {
-      const { syncPackageToSalesforce } = await import("@/lib/integrations/salesforce/products")
-      await syncPackageToSalesforce(id)
-    } catch (e) {
-      console.warn(
-        "[admin] Salesforce sync after cost-layer change failed:",
-        e instanceof Error ? e.message : e,
-      )
-    }
-  }
-  try {
-    const { syncPackageCatalogToWix } = await import("@/lib/integrations/wix/catalog-sync")
-    await syncPackageCatalogToWix(id)
-  } catch (e) {
-    console.warn(
-      "[admin] Wix sync after cost-layer change failed:",
-      e instanceof Error ? e.message : e,
-    )
   }
 }
 
@@ -455,7 +427,6 @@ export async function updateInvoiceStatus(
   revalidatePath("/admin/orders")
   revalidatePath("/bookings")
   revalidatePath("/invoices")
-  revalidatePath("/admin/integrations/salesforce")
   return { ok: true }
 }
 
@@ -946,8 +917,7 @@ export async function updatePackageFields(input: {
           .in("id", siblingIds)
         if (siblingErr) return { ok: false, message: siblingErr.message }
         for (const siblingId of siblingIds) {
-          const enq = await enqueueProductUpsert(supabase, siblingId)
-          if (!enq.ok) return { ok: false, message: enq.message }
+          await enqueuePackageInventoryChannelSync(supabase, siblingId)
         }
       }
     }
@@ -957,8 +927,7 @@ export async function updatePackageFields(input: {
       .select("id")
       .eq("inventory_group_id", previousInventoryGroupId)
     for (const pkg of previousLinked ?? []) {
-      const enq = await enqueueProductUpsert(supabase, String(pkg.id))
-      if (!enq.ok) return { ok: false, message: enq.message }
+      await enqueuePackageInventoryChannelSync(supabase, String(pkg.id))
     }
   }
 
@@ -969,8 +938,7 @@ export async function updatePackageFields(input: {
     })
     await enqueuePackageInventoryChannelSync(supabase, id)
   } else {
-    const enq = await enqueueProductUpsert(supabase, id)
-    if (!enq.ok) return { ok: false, message: enq.message }
+    await enqueuePackageInventoryChannelSync(supabase, id)
   }
 
   revalidatePackagePaths((existing as { race_id: string }).race_id, input.race_id.trim())
@@ -1206,8 +1174,7 @@ export async function updatePackageIntegration(input: {
   if (error) return { ok: false, message: error.message }
 
   if (input.enqueue_sync !== false) {
-    const enq = await enqueueProductUpsert(supabase, id)
-    if (!enq.ok) return { ok: false, message: enq.message }
+    await enqueuePackageInventoryChannelSync(supabase, id)
   }
 
   revalidatePackagePaths((existing as { race_id: string }).race_id)
@@ -1276,275 +1243,20 @@ async function readPackageIntegrationSnapshot(
   }
 }
 
-/** Run Salesforce product sync inline (no outbox wait) and return the final status for the UI. */
 export async function retryPackageIntegrationSync(packageId: string): Promise<PackageSyncActionResult> {
   const gate = await requireAdminAction()
   if (!gate.ok) return gate
   const id = packageId.trim()
   if (!id) return { ok: false, message: "Package id is missing." }
 
-  if (!isSalesforceConfigured()) {
-    const enq = await enqueueProductUpsert(gate.supabase, id)
-    if (!enq.ok) return { ok: false, message: enq.message }
-    return { ok: true, message: "Website sync queued." }
-  }
-  const sf = await getSalesforceConnectionStatus()
-  if (!sf.connected) {
-    return {
-      ok: false,
-      message:
-        "Salesforce is not connected. Open Admin → Integrations → Salesforce → Connect, then try again.",
-    }
-  }
-
-  // Prevent double-click / overlapping syncs from burning Salesforce TotalRequests.
-  const inflight = packageSyncInFlight.get(id)
-  if (inflight) {
-    try {
-      await inflight
-      const integration = await readPackageIntegrationSnapshot(gate.supabase, id)
-      return {
-        ok: true,
-        message: "Salesforce sync was already in progress — waited for it to finish.",
-        integration: integration ?? undefined,
-      }
-    } catch (e) {
-      const message = e instanceof Error ? e.message : String(e)
-      const integration = await readPackageIntegrationSnapshot(gate.supabase, id)
-      return { ok: false, message, integration: integration ?? undefined }
-    }
-  }
-
-  const { error: pendingErr } = await gate.supabase
-    .from("packages")
-    .update({ integration_sync_status: "pending", integration_sync_error: null })
-    .eq("id", id)
-  if (pendingErr) return { ok: false, message: pendingErr.message }
-
-  const syncPromise = syncPackageToSalesforce(id)
-  packageSyncInFlight.set(id, syncPromise)
-  try {
-    await syncPromise
-  } catch (e) {
-    const message = e instanceof Error ? e.message : String(e)
-    const friendly =
-      /TotalRequests|REQUEST_LIMIT_EXCEEDED/i.test(message)
-        ? "Salesforce API daily request limit exceeded. Wait for the limit to reset (usually within a few hours), then sync once — do not keep retrying."
-        : message
-    await gate.supabase
-      .from("packages")
-      .update({
-        integration_sync_status: "failed",
-        integration_sync_error: friendly.slice(0, 500),
-      })
-      .eq("id", id)
-
-    const integration = await readPackageIntegrationSnapshot(gate.supabase, id)
-    revalidatePath("/admin/catalog")
-    revalidatePath(`/admin/catalog/${encodeURIComponent(id)}`)
-    revalidatePath("/admin/integrations/salesforce")
-    return { ok: false, message: friendly, integration: integration ?? undefined }
-  } finally {
-    packageSyncInFlight.delete(id)
-  }
-
-  // Drop any queued outbox jobs for this package so a later drain does not re-run the same sync.
-  const admin = createAdminClient()
-  if (admin) {
-    await admin
-      .from("integration_outbox")
-      .update({
-        status: "completed",
-        processed_at: new Date().toISOString(),
-        last_error: "Completed via admin direct sync.",
-      })
-      .in("status", ["pending", "processing"])
-      .filter("payload->>package_id", "eq", id)
-      .in("event_type", ["product.upsert", "inventory.snapshot"])
-  }
-
-  // syncPackageToSalesforce already heals linked-group Stock/Available. Do not call
-  // repairLinkedGroupInventory again — that duplicated SF API work and re-enqueued syncs.
-
+  await enqueuePackageInventoryChannelSync(gate.supabase, id)
   const integration = await readPackageIntegrationSnapshot(gate.supabase, id)
   revalidatePath("/admin/catalog")
   revalidatePath(`/admin/catalog/${encodeURIComponent(id)}`)
-  revalidatePath("/admin/integrations/salesforce")
-
   return {
     ok: true,
-    message: "Synced to Salesforce successfully.",
+    message: "Linked inventory reconciled.",
     integration: integration ?? undefined,
-  }
-}
-
-export async function createWixProductForPackage(packageId: string): Promise<WixListingSaveResult> {
-  const gate = await requireAdminAction()
-  if (!gate.ok) return gate
-  const id = packageId.trim()
-  if (!id) return { ok: false, message: "Package id is missing." }
-
-  try {
-    const created = await createWixProductForPackageApi(id)
-    const { supabase } = gate
-    const { data: listing } = await supabase
-      .from("channel_listings")
-      .select(
-        "id, package_id, external_id, external_variant_id, page_url, metadata, last_synced_at, last_sync_error",
-      )
-      .eq("package_id", id)
-      .eq("channel", "wix")
-      .maybeSingle()
-
-    const enq = await enqueueProductUpsert(supabase, id)
-    if (!enq.ok) return { ok: false, message: enq.message }
-
-    revalidatePath("/admin/catalog")
-    revalidatePath(`/admin/catalog/${encodeURIComponent(id)}`)
-    revalidatePath("/admin/integrations/wix")
-
-    return {
-      ok: true,
-      message: `Wix product created (${created.productId}). Listing synced.`,
-      listing: (listing as WixChannelListingRow | null) ?? undefined,
-    }
-  } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : String(e) }
-  }
-}
-
-export async function saveWixChannelListing(input: {
-  packageId: string
-  external_id: string
-  external_variant_id: string | null
-  page_url: string | null
-  inventory_item_id?: string | null
-}): Promise<WixListingSaveResult> {
-  const gate = await requireAdminAction()
-  if (!gate.ok) return gate
-  const { supabase } = gate
-
-  const packageId = input.packageId.trim()
-  const externalId = input.external_id.trim()
-  if (!packageId) return { ok: false, message: "Package id is missing." }
-  if (!externalId) return { ok: false, message: "Wix Product ID is required." }
-
-  const pageUrl = input.page_url ? sanitizeHttpsUrl(input.page_url) : null
-  if (input.page_url?.trim() && !pageUrl) {
-    return { ok: false, message: "Page URL must be https." }
-  }
-
-  const metadata: Record<string, unknown> = {}
-  const invId = input.inventory_item_id?.trim()
-  if (invId) metadata.inventory_item_id = invId
-
-  const variantId = input.external_variant_id?.trim() || null
-
-  const { data: existing } = await supabase
-    .from("channel_listings")
-    .select("id")
-    .eq("package_id", packageId)
-    .eq("channel", "wix")
-    .eq("external_id", externalId)
-    .maybeSingle()
-
-  const listingColumns =
-    "id, package_id, external_id, external_variant_id, page_url, metadata, last_synced_at, last_sync_error"
-
-  let savedListing: Record<string, unknown> | null = null
-
-  if (existing?.id) {
-    const { data, error } = await supabase
-      .from("channel_listings")
-      .update({
-        external_variant_id: variantId,
-        page_url: pageUrl,
-        metadata,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", existing.id)
-      .select(listingColumns)
-      .single()
-    if (error) return { ok: false, message: error.message }
-    savedListing = data
-  } else {
-    const { data, error } = await supabase
-      .from("channel_listings")
-      .insert({
-        package_id: packageId,
-        channel: "wix",
-        external_id: externalId,
-        external_variant_id: variantId,
-        page_url: pageUrl,
-        metadata,
-      })
-      .select(listingColumns)
-      .single()
-    if (error) return { ok: false, message: error.message }
-    savedListing = data
-  }
-
-  const wixSync = await syncPackageCatalogToWix(packageId)
-
-  revalidatePath("/admin/catalog")
-  revalidatePath(`/admin/catalog/${encodeURIComponent(packageId)}`)
-  revalidatePath("/admin/integrations/wix")
-  const syncMessage =
-    wixSync.errors.length > 0
-      ? `Wix mapping saved, but Wix sync failed: ${wixSync.errors.join(" · ")}`
-      : wixSync.updated > 0
-        ? `Wix mapping saved. Wix updated (${wixSync.updated} listing${wixSync.updated === 1 ? "" : "s"}).`
-        : `Wix mapping saved. ${wixSync.skipped.join(" ")}`
-
-  return {
-    ok: wixSync.errors.length === 0,
-    message: syncMessage,
-    listing: (savedListing as WixChannelListingRow | null) ?? undefined,
-  }
-}
-
-export async function deleteWixChannelListing(listingId: string): Promise<ActionResult> {
-  const gate = await requireAdminAction()
-  if (!gate.ok) return gate
-  const id = listingId.trim()
-  if (!UUID_RE.test(id)) return { ok: false, message: "Invalid listing id." }
-
-  const { data: row } = await gate.supabase
-    .from("channel_listings")
-    .select("package_id")
-    .eq("id", id)
-    .maybeSingle()
-
-  const { error } = await gate.supabase.from("channel_listings").delete().eq("id", id)
-  if (error) return { ok: false, message: error.message }
-
-  if (row?.package_id) {
-    revalidatePath(`/admin/catalog/${encodeURIComponent(String(row.package_id))}`)
-  }
-  revalidatePath("/admin/catalog")
-  revalidatePath("/admin/integrations/wix")
-  return { ok: true }
-}
-
-export async function syncWixPackageNow(packageId: string): Promise<ActionResult> {
-  const gate = await requireAdminAction()
-  if (!gate.ok) return gate
-  const id = packageId.trim()
-  if (!id) return { ok: false, message: "Package id is missing." }
-
-  const result = await syncPackageCatalogToWix(id)
-  if (result.skipped.length && result.updated === 0 && result.errors.length === 0) {
-    return { ok: false, message: result.skipped.join(" ") }
-  }
-  if (result.errors.length) {
-    return { ok: false, message: result.errors.join(" · ") }
-  }
-
-  revalidatePath(`/admin/catalog/${encodeURIComponent(id)}`)
-  revalidatePath("/admin/integrations/wix")
-  return {
-    ok: true,
-    message: `Wix updated (${result.updated} listing${result.updated === 1 ? "" : "s"}).`,
   }
 }
 
@@ -2038,7 +1750,6 @@ export async function createPackage(input: {
     revalidatePath("/admin/purchase-orders")
   }
 
-  // Native mode: shared physical pool + day consumption instead of Salesforce shells.
   if (isNativePlatformMode() && inventoryGroupId) {
     try {
       await supabase.rpc("admin_ensure_inventory_pool_for_group", {
@@ -2053,75 +1764,7 @@ export async function createPackage(input: {
     }
   }
 
-  // Legacy mode only: 3-day parents need three Single Ticket children in Salesforce.
-  // Native mode leaves existing shells untouched and creates no new ones.
-  if (!isNativePlatformMode() && duration === "3_day") {
-    try {
-      const admin = createAdminClient()
-      await ensureShellSingleTicketsForParent(admin ?? supabase, id)
-    } catch (e) {
-      console.warn(
-        "[createPackage] Shell single tickets were not created:",
-        e instanceof Error ? e.message : e,
-      )
-    }
-  }
-
-  let wixNote: string | undefined
-  const canAutoCreateWix = sellOnWix
-
-  if (canAutoCreateWix) {
-    if (!isWixConfigured()) {
-      wixNote =
-        "Wix website was enabled, but Wix API is not configured (WIX_API_KEY / WIX_SITE_ID) — create the Wix product from Integrations after env is set."
-      console.warn(`[createPackage] ${wixNote}`)
-    } else {
-      try {
-        const created = await createWixProductForPackageApi(id)
-        wixNote = `Wix product created (${created.productName}).`
-        revalidatePath("/admin/integrations/wix")
-      } catch (e) {
-        const detail = e instanceof Error ? e.message : String(e)
-        wixNote = `Package saved, but Wix product was not created: ${detail}`
-        console.warn("[createPackage] Wix product was not created:", detail)
-      }
-    }
-  }
-
-  const DAY_DURATIONS_FOR_CREATE = ["thursday_only", "friday_only", "saturday_only", "sunday_only", "2_day"] as const
-  const isLinkedDayPackage =
-    !!inventoryGroupId &&
-    duration != null &&
-    (DAY_DURATIONS_FOR_CREATE as readonly string[]).includes(duration)
-
-  if (isLinkedDayPackage) {
-    const enq = await enqueueProductUpsert(supabase, id)
-    if (!enq.ok) console.warn(`[createPackage] Salesforce sync not queued for ${id}:`, enq.message)
-
-    if (salesforceProductId) {
-      const { data: threeDay } = await supabase
-        .from("packages")
-        .select("id")
-        .eq("inventory_group_id", inventoryGroupId)
-        .eq("duration", "3_day")
-        .limit(1)
-        .maybeSingle()
-      if (threeDay?.id) {
-        const repair = await repairLinkedGroupInventory(String(threeDay.id))
-        if (!repair.ok) {
-          console.warn("[createPackage] Linked group inventory sync from Salesforce:", repair.message)
-        }
-      }
-    }
-  } else if (duration === "3_day") {
-    // Parent sync creates + syncs shell Single Tickets. Do not also enqueue each shell
-    // here — parallel shell jobs raced the parent and surfaced a false "Sync failed" even
-    // though the shells usually succeeded on the next outbox pass.
-    const enq = await enqueueProductUpsert(supabase, id)
-    if (!enq.ok) console.warn(`[createPackage] Salesforce sync not queued for ${id}:`, enq.message)
-  } else {
-    await enqueuePackageInventoryChannelSync(supabase, id)
-  }
+  await enqueuePackageInventoryChannelSync(supabase, id)
 
   revalidatePackagePaths(input.race_id.trim())
   revalidatePath("/admin")
@@ -2131,7 +1774,7 @@ export async function createPackage(input: {
   return {
     ok: true,
     packageId: id,
-    message: wixNote ? `Package created. ${wixNote}` : "Package created.",
+    message: "Package created.",
     purchaseOrderId: createdPurchaseOrderId,
   }
 }
@@ -2370,7 +2013,7 @@ export async function runIntegrationOutboxNow(): Promise<
   if (!gate.ok) return gate
   try {
     const result = await processIntegrationOutbox()
-    revalidatePath("/admin/integrations/salesforce")
+    revalidatePath("/admin/settings")
     revalidatePath("/admin/catalog")
     revalidatePath("/admin/orders")
     return { ok: true, result }
@@ -2441,7 +2084,6 @@ export async function clearSalesforceSyncFailures(): Promise<ActionResult> {
     .is("salesforce_opportunity_id", null)
   if (orderErrClear) return { ok: false, message: orderErrClear.message }
 
-  revalidatePath("/admin/integrations/salesforce")
   revalidatePath("/admin/catalog")
   revalidatePath("/admin/orders")
   return { ok: true }
@@ -2451,7 +2093,7 @@ export async function clearSalesforceSyncFailures(): Promise<ActionResult> {
 export async function pullSalesforceInventoryNow(): Promise<
   | {
       ok: true
-      pull: Awaited<ReturnType<typeof pullInventoryFromSalesforce>>
+      pull: null
       outbox: Awaited<ReturnType<typeof drainOutboxNow>> | null
     }
   | { ok: false; message: string }
@@ -2939,6 +2581,7 @@ export async function addCostLayer(input: {
   } catch (e) {
     console.warn("[addCostLayer] ledger append skipped:", e instanceof Error ? e.message : e)
   }
+  if (!purchaseOrderId) await ensureLayerPurchaseOrdersBestEffort(target.packageId)
 
   revalidateAdminProfitPaths(target.packageId)
   revalidatePath("/admin/inventory")
@@ -3128,6 +2771,14 @@ export async function updateCostLayer(input: {
         return { ok: false, message: "Purchase order not found." }
       }
       return { ok: false, message: poErr.message }
+    }
+    if (poId == null) {
+      const { data: layerRow } = await supabase
+        .from("package_cost_layers")
+        .select("package_id")
+        .eq("id", layerId)
+        .maybeSingle()
+      await ensureLayerPurchaseOrdersBestEffort((layerRow as { package_id?: string | null } | null)?.package_id)
     }
   } else if (input.source !== undefined) {
     const { error: srcErr } = await supabase.rpc("admin_set_cost_layer_source", {
@@ -3492,9 +3143,6 @@ export async function deletePackage(packageId: string): Promise<ActionResult> {
     inventory_group_id: string | null
     shell_parent_package_id: string | null
   }
-  const preserveSalesforceProduct =
-    !!pkgMeta.inventory_group_id?.trim() && !pkgMeta.shell_parent_package_id?.trim()
-
   const { data: shellRowsForOrderCheck } = await supabase
     .from("packages")
     .select("id")
@@ -3531,44 +3179,6 @@ export async function deletePackage(packageId: string): Promise<ActionResult> {
     return {
       ok: false,
       message: `Cannot delete: ${liveOrderCount} order${liveOrderCount === 1 ? "" : "s"} reference this package or its Single Ticket children. Cancel or keep the package for records.`,
-    }
-  }
-
-  const wix = await deleteWixProductsForPackage(id)
-  if (wix.errors.length > 0) {
-    return {
-      ok: false,
-      message: `Wix product could not be deleted: ${wix.errors.join(" · ")}`,
-    }
-  }
-
-  // Delete Salesforce products for any auto-created Single Ticket shell children first, so
-  // the SF Product2 records don't linger after their portal parent is gone. The shell portal
-  // rows themselves cascade-delete when the parent row is removed below.
-  const shellDeleteErrors: string[] = []
-  const shellDeletedIds: string[] = []
-  for (const shellId of shellIdsForOrderCheck) {
-    const shellSf = await deleteSalesforceProductForPackage(shellId)
-    if (shellSf.error) {
-      shellDeleteErrors.push(`${shellId}${shellSf.product2Id ? ` (${shellSf.product2Id})` : ""}: ${shellSf.error}`)
-    } else if (shellSf.deleted && shellSf.product2Id) {
-      shellDeletedIds.push(shellSf.product2Id)
-    }
-  }
-  if (shellDeleteErrors.length > 0) {
-    return {
-      ok: false,
-      message: `Shell single ticket Salesforce product(s) could not be deleted: ${shellDeleteErrors.join(" · ")}`,
-    }
-  }
-
-  const sf = preserveSalesforceProduct
-    ? { deleted: false, product2Id: null, error: null, skipped: true }
-    : await deleteSalesforceProductForPackage(id)
-  if (sf.error) {
-    return {
-      ok: false,
-      message: `Salesforce product could not be deleted${sf.product2Id ? ` (${sf.product2Id})` : ""}: ${sf.error}`,
     }
   }
 
@@ -3618,20 +3228,15 @@ export async function deletePackage(packageId: string): Promise<ActionResult> {
 
   const raceId = pkgMeta.race_id
   const notes: string[] = ["Package deleted from portal."]
-  if (preserveSalesforceProduct) {
-    notes.push("Salesforce product kept (linked inventory group — relink a new portal package to it if needed).")
-  }
-  if (wix.deleted.length > 0) notes.push(`Wix: ${wix.deleted.length} product${wix.deleted.length === 1 ? "" : "s"} removed.`)
-  if (sf.deleted && sf.product2Id) notes.push(`Salesforce product ${sf.product2Id} removed.`)
-  if (shellDeletedIds.length > 0) {
-    notes.push(`Shell single ticket product${shellDeletedIds.length === 1 ? "" : "s"} removed (${shellDeletedIds.length}).`)
+  if (shellIdsForOrderCheck.length > 0) {
+    notes.push(
+      `Shell single ticket product${shellIdsForOrderCheck.length === 1 ? "" : "s"} removed (${shellIdsForOrderCheck.length}).`,
+    )
   }
 
   revalidatePath("/admin/catalog")
   revalidatePath("/admin/inventory")
   revalidatePath("/admin/orders")
-  revalidatePath("/admin/integrations/wix")
-  revalidatePath("/admin/integrations/salesforce")
   revalidatePath("/admin")
   revalidatePath("/packages")
   revalidatePath("/")
@@ -3751,52 +3356,10 @@ export async function backfillShellSingleTicketsForAllThreeDayPackages(): Promis
 > {
   const gate = await requireAdminAction()
   if (!gate.ok) return gate
-
-  if (isNativePlatformMode()) {
-    return {
-      ok: false,
-      message:
-        "Native platform mode does not create Salesforce shell single tickets. Existing shell rows are left untouched.",
-    }
+  return {
+    ok: false,
+    message: "Shell single tickets are not created. Existing shell rows are left untouched.",
   }
-
-  const { supabase } = gate
-
-  const { data: parents, error } = await supabase
-    .from("packages")
-    .select("id")
-    .eq("duration", "3_day")
-    .is("shell_parent_package_id", null)
-    .order("name")
-
-  if (error) return { ok: false, message: error.message }
-
-  let processed = 0
-  let shellsCreated = 0
-  let queued = 0
-  const errors: string[] = []
-
-  for (const row of parents ?? []) {
-    const parentId = typeof row.id === "string" ? row.id.trim() : ""
-    if (!parentId) continue
-    processed++
-
-    try {
-      const shells = await ensureShellSingleTicketsForParent(supabase, parentId)
-      shellsCreated += shells.created.length
-    } catch (e) {
-      errors.push(`${parentId}: ${e instanceof Error ? e.message : String(e)}`)
-      continue
-    }
-
-    const enq = await enqueueProductUpsert(supabase, parentId)
-    if (enq.ok) queued++
-    else errors.push(`${parentId}: sync queue — ${enq.message}`)
-  }
-
-  revalidatePath("/admin/catalog")
-  revalidatePath("/admin/integrations/salesforce")
-  return { ok: true, processed, shellsCreated, queued, errors }
 }
 
 // ---------------------------------------------------------------------------
@@ -4550,7 +4113,6 @@ export async function fetchAdminPackageForCatalogExpand(
 ): Promise<{
   pkg: import("@/lib/admin/queries").AdminPackageRow
   linkedPackages: import("@/lib/admin/linked-inventory").LinkedInventoryPackage[]
-  wixListings: import("@/lib/admin/wix-channel-listings").WixChannelListingRow[]
 } | null> {
   const gate = await requireAdminAction()
   if (!gate.ok) return null
@@ -4559,61 +4121,26 @@ export async function fetchAdminPackageForCatalogExpand(
   if (!id) return null
 
   const { getAdminPackageById, getLinkedInventoryPackages } = await import("@/lib/admin/queries")
-  const { enrichPackageSalesBreakdownWithOpenPipeline } = await import(
-    "@/lib/admin/package-sales-breakdown-sf"
-  )
-  const { getWixChannelListingsForPackage } = await import("@/lib/admin/wix-channel-listings")
 
-  const { ensurePurchaseOrdersForPackageLayers } = await import("@/lib/admin/purchase-orders")
-  const [initialPkg, wixListings] = await Promise.all([
-    getAdminPackageById(id),
-    getWixChannelListingsForPackage(id),
-  ])
+  const initialPkg = await getAdminPackageById(id)
   if (!initialPkg) return null
 
-  let pkg = initialPkg
-  if (pkg.cost_layers.some((layer) => !layer.purchase_order_id)) {
-    const created = await ensurePurchaseOrdersForPackageLayers(id)
-    if (created > 0) {
-      const refreshed = await getAdminPackageById(id)
-      if (refreshed) pkg = refreshed
-    }
-  }
-
+  const pkg = initialPkg
   const groupId = pkg.inventory_group_id?.trim() || null
   const linkedPackages = groupId ? await getLinkedInventoryPackages(groupId) : []
 
-  // Same SF enrichment as the full product page — without it, Places Sold / Stock Purchased
-  // stay at portal offline=0 while the detail page shows live Closed Won.
-  const breakdowns = new Map<string, typeof pkg.sales_breakdown>()
-  breakdowns.set(pkg.id, pkg.sales_breakdown)
   for (const lp of linkedPackages) {
-    if (lp.id === pkg.id) {
-      lp.sales_breakdown = pkg.sales_breakdown
-      continue
-    }
-    breakdowns.set(lp.id, lp.sales_breakdown)
+    if (lp.id === pkg.id) lp.sales_breakdown = pkg.sales_breakdown
   }
 
-  const enriched = await withTimeout(
-    enrichPackageSalesBreakdownWithOpenPipeline(breakdowns, [
-      { id: pkg.id, salesforce_product_id: pkg.salesforce_product_id ?? null },
-      ...linkedPackages.map((p) => ({ id: p.id, salesforce_product_id: p.salesforce_product_id })),
-    ]),
-    4_000,
-  )
-  if (!enriched.ok) {
-    console.warn("[admin] Salesforce sales breakdown enrich timed out; showing portal figures.")
-  }
-
-  return { pkg, linkedPackages, wixListings }
+  return { pkg, linkedPackages }
 }
 
 export async function fetchInventoryCsvRows(): Promise<import("@/lib/admin/queries").AdminPackageRow[]> {
   const gate = await requireAdminAction()
   if (!gate.ok) return []
   const { getAdminPackageRows } = await import("@/lib/admin/queries")
-  return getAdminPackageRows({ includeCostLayers: true, includeSalesforceInventory: true })
+  return getAdminPackageRows({ includeCostLayers: true })
 }
 
 // ---------------------------------------------------------------------------
@@ -5030,13 +4557,6 @@ export async function updateNativeEvent(
       })
       .eq("race_id", id)
     if (pkgUpdateError) return { ok: false, message: pkgUpdateError.message }
-
-    const { data: pkgs, error: pkgErr } = await gate.supabase.from("packages").select("id").eq("race_id", id)
-    if (pkgErr) return { ok: false, message: pkgErr.message }
-    for (const pkg of pkgs ?? []) {
-      const enq = await enqueueProductUpsert(gate.supabase, String(pkg.id))
-      if (!enq.ok) return { ok: false, message: enq.message }
-    }
   }
 
   revalidateNativeEventPaths(id)

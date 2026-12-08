@@ -33,19 +33,13 @@ type ParentRow = {
 }
 
 /**
- * Ensures that a 3-day parent package has the three Single Ticket shell children it needs
- * for Salesforce. Safe to call repeatedly.
+ * Ensures that a 3-day parent package has the three Single Ticket shell children.
+ * Native mode does not create new shells; existing historical rows stay in place.
  *
  * Design invariants:
- *   - Shells are ALWAYS created for the three race days, even if a real sellable single-day
- *     sibling exists in the same inventory group. Single Ticket children are the canonical
- *     Salesforce line-item template; sellable single-day Packages (e.g. "Sunday Paddock
- *     Club") link to the SAME shell separately (see `syncSalesforcePackageItems`).
  *   - Shells carry no value: `trade_price = 0`, `is_hidden = true`, `is_enquiry = false`.
  *   - Shells never join the parent's `inventory_group_id` (the SQL linked-inventory
- *     reconciliation would otherwise treat their qty of 0 as the min). Instead, their
- *     Salesforce inventory is mirrored from the parent (or the real single-day sibling)
- *     at sync time — see `syncPackageToSalesforce`.
+ *     reconciliation would otherwise treat their qty of 0 as the min).
  */
 export async function ensureShellSingleTicketsForParent(
   supabase: SupabaseClient,

@@ -112,7 +112,6 @@ test("new package and event forms no longer treat the GP title as the circuit", 
 
   const actionsSrc = readFileSync("app/(admin)/actions.ts", "utf8")
   assert.match(actionsSrc, /circuit: value.circuit/)
-  assert.match(actionsSrc, /enqueueProductUpsert/)
   assert.match(actionsSrc, /eventSharedFieldsChanged/)
 })
 

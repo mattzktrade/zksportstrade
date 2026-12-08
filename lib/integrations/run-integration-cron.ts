@@ -7,25 +7,12 @@ import { processInstallmentInvoiceCreates } from "@/lib/integrations/process-ins
 import { processNativeInvoiceReminders } from "@/lib/integrations/process-native-invoice-reminders"
 import { processMarketingOutreach } from "@/lib/integrations/marketing-leads/outreach-process"
 import { processMarketingNewsletters } from "@/lib/crm/marketing-newsletter-process"
+import { newsletterDeadlineMs } from "@/lib/integrations/cron-budget"
 import { processDecidingFollowUps } from "@/lib/integrations/marketing-leads/follow-up-process"
 import { processSalesDigest } from "@/lib/crm/sales-digest-process"
 import { processAssistantInbox } from "@/lib/assistant/process"
 import { expirePastEventEnquiries } from "@/lib/crm/expire-past-event-enquiries"
-import type { SalesforceInventoryPullResult } from "@/lib/integrations/salesforce/pull-inventory-from-salesforce"
-
-const RETIRED_SALESFORCE_PULL: SalesforceInventoryPullResult = {
-  skipped: true,
-  message: "Salesforce runtime has been retired.",
-  closedWon: null,
-  checked: 0,
-  adjusted: 0,
-  skippedPackages: 0,
-  adjustments: [],
-  channelSyncQueued: 0,
-  linkedGroupHeal: null,
-  stockSourcesImported: null,
-  errors: [],
-}
+import { ensureAbuDhabiMarketingSeeds } from "@/lib/crm/marketing-seeds"
 
 export type IntegrationCronResult = {
   holds: Awaited<ReturnType<typeof releaseExpiredInventoryHoldsAndSync>>
@@ -33,9 +20,6 @@ export type IntegrationCronResult = {
   bookingForms: Awaited<ReturnType<typeof processNativeBookingForms>>
   installmentInvoices: Awaited<ReturnType<typeof processInstallmentInvoiceCreates>>
   invoiceReminders: Awaited<ReturnType<typeof processNativeInvoiceReminders>>
-  salesforceInventory: SalesforceInventoryPullResult
-  staleOpenOpportunities: null
-  linkedInventoryHeal: { groups: number; packagesFixed: number } | null
   marketingOutreach: Awaited<ReturnType<typeof processMarketingOutreach>>
   marketingNewsletters: Awaited<ReturnType<typeof processMarketingNewsletters>>
   decidingFollowUps: Awaited<ReturnType<typeof processDecidingFollowUps>>
@@ -45,13 +29,12 @@ export type IntegrationCronResult = {
 } & Awaited<ReturnType<typeof drainIntegrationOutbox>>
 
 /**
- * Single integration cron tick: expired holds, native booking forms, Wix/Xero outbox, then overdue invoice flags.
+ * Single integration cron tick: expired holds, native booking forms, Xero outbox, then overdue invoice flags.
  * Invoice creation runs before overdue Xero reconciliation so new deals are not starved by the 60/min cap.
- * New invoice.create jobs are also drained before other outbox work (catalog / Salesforce).
- * Salesforce pull/heal is retired and never runs.
  */
 export async function runIntegrationCronJob(): Promise<IntegrationCronResult> {
-  const holds = await releaseExpiredInventoryHoldsAndSync()
+  const tickStartedAt = Date.now()
+  const holds = await releaseExpiredInventoryHoldsAndSync({ scheduleDrain: false })
   const bookingForms = await processNativeBookingForms()
   const dealReservations = await releaseExpiredDealReservations()
   const installmentInvoices = await processInstallmentInvoiceCreates()
@@ -77,6 +60,9 @@ export async function runIntegrationCronJob(): Promise<IntegrationCronResult> {
       error instanceof Error ? error.message : "Enquiry expiry failed.",
     )
   }
+  // Once per warm process; never rejects. Kept off page loads so marketing pages stay read-only.
+  await ensureAbuDhabiMarketingSeeds()
+
   let marketingOutreach: Awaited<ReturnType<typeof processMarketingOutreach>> = {
     processed: 0,
     sent: 0,
@@ -103,7 +89,9 @@ export async function runIntegrationCronJob(): Promise<IntegrationCronResult> {
     requeued: 0,
   }
   try {
-    marketingNewsletters = await processMarketingNewsletters()
+    marketingNewsletters = await processMarketingNewsletters({
+      deadlineMs: newsletterDeadlineMs(Date.now() - tickStartedAt),
+    })
   } catch (error) {
     marketingNewsletters = {
       processed: 0,
@@ -162,9 +150,6 @@ export async function runIntegrationCronJob(): Promise<IntegrationCronResult> {
     installmentInvoices,
     invoiceReminders,
     dealReservations,
-    salesforceInventory: RETIRED_SALESFORCE_PULL,
-    staleOpenOpportunities: null,
-    linkedInventoryHeal: null,
     ...result,
     marketingOutreach,
     marketingNewsletters,

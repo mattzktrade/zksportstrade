@@ -2,14 +2,12 @@ import { requireAdmin } from "@/lib/admin/require-admin"
 import { AdminPageHeader } from "@/components/admin/admin-page-kit"
 import { MarketingSectionNav } from "@/components/admin/marketing-section-nav"
 import { loadMarketingCalendar } from "@/lib/crm/marketing-calendar-store"
-import { ensureAbuDhabiMarketingSeeds } from "@/lib/crm/marketing-seeds"
 import { MarketingCalendarClient } from "./calendar-client"
 
 export const dynamic = "force-dynamic"
 
 export default async function MarketingCalendarPage() {
   await requireAdmin()
-  await ensureAbuDhabiMarketingSeeds()
   const { rows, races } = await loadMarketingCalendar()
   const today = new Date().toISOString().slice(0, 10)
   return (

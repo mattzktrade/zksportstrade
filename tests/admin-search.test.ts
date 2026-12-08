@@ -7,7 +7,7 @@ import {
   orderRecordHit,
 } from "../lib/admin/admin-record-search"
 import { sanitizeSearchQuery, searchMatchScore } from "../lib/admin/ranked-search"
-import { searchCrmPartiesLocal } from "../lib/crm/party-search"
+import { crmAccountOptionFromListedParty, searchCrmPartiesLocal } from "../lib/crm/party-search"
 
 test("prefix matches beat a substring in the middle of another word", () => {
   assert.equal(searchMatchScore("Engage", "eng") > searchMatchScore("Cheng", "eng"), true)
@@ -105,4 +105,23 @@ test("header jump search ranks the matching company above pages and buried names
   assert.equal(hits[0]?.href, "/admin/clients/engage")
   assert.ok(hits.some((hit) => hit.kind === "contact" && hit.label === "Priya Engel"))
   assert.ok(hits.some((hit) => hit.kind === "order" && hit.href.includes("/admin/orders?q=")))
+})
+
+test("listed deal parties become picker options without loading the full CRM directory", () => {
+  assert.equal(crmAccountOptionFromListedParty({ accountId: "", accountName: "Apex" }), null)
+  assert.deepEqual(
+    crmAccountOptionFromListedParty({
+      accountId: "a1",
+      accountName: "Apex Group",
+      contactId: "c1",
+      contactName: "Sam Taylor",
+      contactEmail: "sam@apex.test",
+      contactPhone: "+971",
+    }),
+    {
+      id: "a1",
+      name: "Apex Group",
+      contacts: [{ id: "c1", full_name: "Sam Taylor", email: "sam@apex.test", phone: "+971" }],
+    },
+  )
 })

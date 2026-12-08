@@ -484,9 +484,9 @@ export function WorkflowTrackerClient({
             <option value="trade_portal">Portal</option>
             <option value="website">Website</option>
             <option value="referral">Referral</option>
-            <option value="wix">Wix</option>
+            <option value="wix">Website</option>
             <option value="admin">Admin</option>
-            <option value="salesforce_import">Salesforce</option>
+            <option value="salesforce_import">Imported</option>
           </select>
           <select value={owner} onChange={(event) => setListState((current) => ({ ...current, owner: event.target.value }))} className="h-9 w-full shrink-0 rounded-md border bg-white px-3 text-[10px] sm:w-auto">
             <option value="all">All owners</option>

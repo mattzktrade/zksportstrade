@@ -3,20 +3,16 @@
 import { useEffect, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
-import { createWixProductForPackage, updatePackageIntegration } from "@/app/(admin)/actions"
+import { updatePackageIntegration } from "@/app/(admin)/actions"
 import type { AdminPackageRow } from "@/lib/admin/queries"
 import { retailPriceFromTrade } from "@/lib/integrations/retail-price"
-import type { WixChannelListingRow } from "@/lib/admin/wix-channel-listings"
-import { PackageWixListingPanel } from "@/components/admin/package-wix-listing-panel"
 import { cn } from "@/lib/utils"
 
 export function PackageIntegrationPanel({
   initial,
-  wixListings = [],
   compact = false,
 }: {
   initial: AdminPackageRow
-  wixListings?: WixChannelListingRow[]
   compact?: boolean
 }) {
   const router = useRouter()
@@ -84,19 +80,6 @@ export function PackageIntegrationPanel({
         return
       }
 
-      if (liveOnWebsite && wixListings.length === 0) {
-        const created = await createWixProductForPackage(initial.id)
-        if (!created.ok) {
-          toast.success("Visibility saved.")
-          toast.error(created.message || "Could not create the website product automatically. Link an existing one below.")
-          router.refresh()
-          return
-        }
-        toast.success("Visibility saved and a website product was created.")
-        router.refresh()
-        return
-      }
-
       toast.success("Visibility saved.")
       router.refresh()
     })
@@ -108,8 +91,8 @@ export function PackageIntegrationPanel({
         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Product visibility</p>
         {!compact ? (
           <p className="mt-1 max-w-xl text-xs text-muted-foreground">
-            Choose where this product can be sold. Turning on the website creates a Wix product if one is not linked
-            yet, or you can paste an existing Wix product ID.
+            Choose where this product can be sold. Website visibility and price stay in the CRM for ADGP and
+            the public site; they are not sent to an external store.
           </p>
         ) : null}
       </div>
@@ -182,14 +165,6 @@ export function PackageIntegrationPanel({
           </span>
         </label>
       </div>
-
-      <PackageWixListingPanel
-        packageId={initial.id}
-        packageName={initial.name}
-        initialListings={wixListings}
-        sellOnWix={!hidden && sellWix}
-        compact={compact}
-      />
 
       <button
         type="button"

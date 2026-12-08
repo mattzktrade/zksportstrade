@@ -10,8 +10,7 @@ import {
 import { getLinkedDayPackageOverview } from "@/lib/admin/linked-day-package-overview"
 import { getDealsForPackages } from "@/lib/crm/deals"
 import { getOrdersForPackages } from "@/lib/orders/queries"
-import { getWixChannelListingsForPackage } from "@/lib/admin/wix-channel-listings"
-import { ensurePurchaseOrdersForPackageLayers, getPurchaseOrdersForPackages } from "@/lib/admin/purchase-orders"
+import { getPurchaseOrdersForPackages } from "@/lib/admin/purchase-orders"
 import { getFulfilmentBlocksWithUsage } from "@/lib/admin/fulfilment-blocks"
 import { parseAdminPackageTab } from "@/lib/admin/package-link"
 import { getPackageGuestList } from "@/lib/admin/package-guest-list"
@@ -60,31 +59,18 @@ async function PackageDetailBody({ params, searchParams }: Props) {
       : [decodedId]
   const groupId = initialPkg.inventory_group_id?.trim() || null
 
-  const [races, orders, deals, wixListings, initialPurchaseOrders, fulfilmentBlocks, linkedPackages] =
+  const [races, orders, deals, initialPurchaseOrders, fulfilmentBlocks, linkedPackages] =
     await Promise.all([
       getAdminRaceOptions(),
       getOrdersForPackages(linkedSalePackageIds),
       getDealsForPackages(linkedSalePackageIds),
-      getWixChannelListingsForPackage(decodedId),
       getPurchaseOrdersForPackages(linkedSalePackageIds),
       getFulfilmentBlocksWithUsage(decodedId),
       groupId ? getLinkedInventoryPackages(groupId) : Promise.resolve([]),
     ])
 
-  let pkg = initialPkg
-  let purchaseOrders = initialPurchaseOrders
-
-  if (pkg.cost_layers.some((layer) => !layer.purchase_order_id)) {
-    const created = await ensurePurchaseOrdersForPackageLayers(decodedId)
-    if (created > 0) {
-      const [refreshedPkg, refreshedPos] = await Promise.all([
-        getAdminPackageById(decodedId),
-        getPurchaseOrdersForPackages(linkedSalePackageIds),
-      ])
-      if (refreshedPkg) pkg = refreshedPkg
-      purchaseOrders = refreshedPos
-    }
-  }
+  const pkg = initialPkg
+  const purchaseOrders = initialPurchaseOrders
 
   for (const lp of linkedPackages) {
     if (lp.id === pkg.id) lp.sales_breakdown = pkg.sales_breakdown
@@ -106,7 +92,6 @@ async function PackageDetailBody({ params, searchParams }: Props) {
         races={races}
         orders={orders}
         deals={deals}
-        wixListings={wixListings}
         linkedPackages={linkedPackages}
         linkedDayOverview={linkedDayOverview}
         purchaseOrders={purchaseOrders}

@@ -6,7 +6,6 @@ import { MarketingSectionNav } from "@/components/admin/marketing-section-nav"
 import { listMarketingAudiences } from "@/lib/crm/marketing-audiences-store"
 import { getMarketingNewsletter } from "@/lib/crm/marketing-newsletters-store"
 import { MARKETING_NEWSLETTERS_HREF } from "@/lib/crm/marketing-paths"
-import { ensureAbuDhabiMarketingSeeds } from "@/lib/crm/marketing-seeds"
 import { NewsletterEditorClient } from "./editor-client"
 
 export const dynamic = "force-dynamic"
@@ -17,7 +16,6 @@ export default async function MarketingNewsletterDetailPage({
   params: Promise<{ id: string }>
 }) {
   await requireAdmin()
-  await ensureAbuDhabiMarketingSeeds()
   const { id } = await params
   const [newsletter, audiences] = await Promise.all([getMarketingNewsletter(id), listMarketingAudiences()])
   if (!newsletter) notFound()

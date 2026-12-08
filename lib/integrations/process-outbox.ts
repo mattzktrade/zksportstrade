@@ -1,9 +1,4 @@
 import { createAdminClient } from "@/lib/supabase/admin"
-import { syncOpportunityOutcomeForOrder } from "@/lib/integrations/salesforce/opportunity-lifecycle"
-import { syncOrderToSalesforce } from "@/lib/integrations/salesforce/orders"
-import { syncPackageToSalesforce } from "@/lib/integrations/salesforce/products"
-import { isSalesforceConfigured } from "@/lib/integrations/salesforce/config"
-import { getSalesforceConnectionStatus } from "@/lib/integrations/salesforce/settings-store"
 import { createXeroInvoiceForOrder } from "@/lib/integrations/xero/invoices"
 import { isXeroConfigured } from "@/lib/integrations/xero/config"
 import { isXeroProcessBudgetExhausted } from "@/lib/integrations/xero/client"
@@ -18,9 +13,6 @@ import {
   XERO_MAX_INLINE_WAIT_MS,
   XERO_RATE_LIMIT_USER_MESSAGE,
 } from "@/lib/integrations/xero/rate-limit"
-import { syncPackageCatalogToWix } from "@/lib/integrations/wix/catalog-sync"
-import { createWixProductForPackage } from "@/lib/integrations/wix/create-product"
-import { isNativePlatformMode } from "@/lib/platform/runtime-mode"
 import {
   INVOICE_CREATE_EVENT,
   INVOICE_CREATE_PER_BATCH,
@@ -177,22 +169,10 @@ async function requeueRateLimitedInvoiceJobs(
   }
 }
 
-function applySalesforceApiCooldownFilter(rows: OutboxRow[], apiCooldown: boolean): OutboxRow[] {
-  if (!apiCooldown) return rows
-  return rows.filter(
-    (row) =>
-      row.event_type !== "product.upsert" &&
-      row.event_type !== "inventory.snapshot" &&
-      row.event_type !== "order.placed" &&
-      row.event_type !== "order.outcome",
-  )
-}
-
 async function loadPendingOutboxBatch(
   admin: NonNullable<ReturnType<typeof createAdminClient>>,
   input: {
     xeroCooldown: boolean
-    apiCooldown: boolean
     preferOrderId?: string
     pauseInvoices: boolean
   },
@@ -210,7 +190,7 @@ async function loadPendingOutboxBatch(
     if (error) return { rows: [], error: error.message }
     const sorted = sortOutboxJobsForProcessing((data ?? []) as OutboxRow[])
     const rows = skipInvoices ? sorted.filter((row) => !isInvoiceCreateEvent(row.event_type)) : sorted
-    return { rows: applySalesforceApiCooldownFilter(rows, input.apiCooldown), error: null }
+    return { rows, error: null }
   }
 
   let invoices: OutboxRow[] = []
@@ -237,7 +217,7 @@ async function loadPendingOutboxBatch(
 
   const merged = mergePrioritizedOutboxBatch({
     invoices,
-    others: applySalesforceApiCooldownFilter((otherRows ?? []) as OutboxRow[], input.apiCooldown),
+    others: (otherRows ?? []) as OutboxRow[],
     limit: BATCH_SIZE,
     invoiceLimit: INVOICE_CREATE_PER_BATCH,
   })
@@ -297,30 +277,11 @@ export async function processIntegrationOutbox(
   await recoverStaleProcessingJobs(admin)
   await requeueRateLimitedInvoiceJobs(admin)
 
-  // When Salesforce daily API limit was hit recently, defer SF outbox jobs so retries
-  // do not keep burning the remaining quota (and re-writing TotalRequests errors).
-  let apiCooldown = false
-  if (!isNativePlatformMode()) {
-    try {
-      const { getIntegrationSetting } = await import(
-        "@/lib/integrations/salesforce/settings-store"
-      )
-      const until = await getIntegrationSetting("salesforce_api_limit_cooldown_until")
-      if (until) {
-        const t = new Date(until).getTime()
-        apiCooldown = Number.isFinite(t) && t > Date.now()
-      }
-    } catch {
-      apiCooldown = false
-    }
-  }
-
   let xeroCooldown = await maybeWaitForShortXeroCooldown(options.preferOrderId)
   let pauseInvoices = xeroCooldown || isXeroProcessBudgetExhausted()
 
   const { rows, error } = await loadPendingOutboxBatch(admin, {
     xeroCooldown,
-    apiCooldown,
     preferOrderId: options.preferOrderId,
     pauseInvoices,
   })
@@ -336,14 +297,12 @@ export async function processIntegrationOutbox(
       completed: 0,
       failed: 0,
       orphaned: 0,
-      skipped: apiCooldown || xeroCooldown || pauseInvoices,
+      skipped: xeroCooldown || pauseInvoices,
       message: xeroCooldown
         ? "Xero rate limit cooldown — deferred invoice sync jobs."
         : pauseInvoices
           ? "Xero call budget — deferred remaining invoice sync jobs."
-          : apiCooldown
-            ? "Salesforce API limit cooldown — deferred Salesforce sync queue jobs."
-            : undefined,
+          : undefined,
     }
   }
 
@@ -409,16 +368,8 @@ export async function processIntegrationOutbox(
         error: msg.slice(0, 1500),
       })
       const attempts = row.attempts + 1
-      const { isSalesforceApiLimitError, isSalesforceSupplierIdTypeError } = await import(
-        "@/lib/integrations/salesforce/format-error"
-      )
-      // Do not retry API-limit or permanent Supplier Lookup mismatches — each retry burns quota.
       // Xero 429s stay pending (attempts not consumed) until the shared cooldown expires.
-      const terminal =
-        !rateLimited &&
-        (attempts >= MAX_ATTEMPTS ||
-          isSalesforceApiLimitError(e) ||
-          isSalesforceSupplierIdTypeError(e))
+      const terminal = !rateLimited && attempts >= MAX_ATTEMPTS
 
       await admin
         .from("integration_outbox")
@@ -443,26 +394,13 @@ export async function processIntegrationOutbox(
 
       const orderId = typeof row.payload.order_id === "string" ? row.payload.order_id : null
       if (orderId && row.event_type === "order.placed") {
-        // Supplier Lookup mismatch: Opportunity may already exist — mark synced so Clear/cron
-        // do not keep re-POSTing the same bad Supplier value.
-        if (isSalesforceSupplierIdTypeError(e)) {
-          await admin
-            .from("orders")
-            .update({
-              salesforce_sync_status: "synced",
-              salesforce_line_item_status: "synced",
-              salesforce_sync_error: null,
-            })
-            .eq("id", orderId)
-        } else {
-          await admin
-            .from("orders")
-            .update({
-              salesforce_sync_status: "failed",
-              salesforce_sync_error: msg.slice(0, 1000),
-            })
-            .eq("id", orderId)
-        }
+        await admin
+          .from("orders")
+          .update({
+            salesforce_sync_status: "skipped",
+            salesforce_sync_error: msg.slice(0, 1000),
+          })
+          .eq("id", orderId)
       }
       if (orderId && row.event_type === "order.outcome") {
         await admin
@@ -506,101 +444,30 @@ async function handleOutboxEvent(row: OutboxRow): Promise<void> {
       const packageId = String(row.payload.package_id ?? "")
       if (!packageId) throw new Error("Outbox payload missing package_id.")
       await assertPackageExistsForOutbox(packageId)
-
-      if (isNativePlatformMode()) {
-        let wix = await syncPackageCatalogToWix(packageId)
-        const admin = createAdminClient()
-        if (wix.skipped.some((message) => message.includes("No Wix channel_listings"))) {
-          const { data: pkg } = await admin
-            ?.from("packages")
-            .select("sell_on_wix, is_hidden")
-            .eq("id", packageId)
-            .maybeSingle() ?? { data: null }
-          if (pkg?.sell_on_wix && !pkg.is_hidden) {
-            await createWixProductForPackage(packageId)
-            wix = { ok: true, updated: 1, skipped: [], errors: [] }
-          }
-        }
-        if (wix.errors.length > 0) {
-          throw new Error(`Wix catalog sync failed: ${wix.errors.join("; ")}`)
-        }
-        await admin
-          ?.from("packages")
-          .update({
-            integration_sync_status: "synced",
-            integration_synced_at: new Date().toISOString(),
-            integration_sync_error: null,
-          })
-          .eq("id", packageId)
-        return
-      }
-
-      if (row.event_type === "product.upsert" && row.payload.trigger === "salesforce.closed_won") {
-        const admin = createAdminClient()
-        await admin
-          ?.from("packages")
-          .update({ integration_sync_status: "synced", integration_sync_error: null })
-          .eq("id", packageId)
-          .eq("integration_sync_status", "pending")
-        return
-      }
-      if (!isSalesforceConfigured()) throw new Error("Salesforce env vars not set.")
-      const sf = await getSalesforceConnectionStatus()
-      if (!sf.connected) throw new Error("Salesforce not connected.")
-      await syncPackageToSalesforce(packageId)
+      const admin = createAdminClient()
+      await admin
+        ?.from("packages")
+        .update({
+          integration_sync_status: "idle",
+          integration_synced_at: new Date().toISOString(),
+          integration_sync_error: null,
+        })
+        .eq("id", packageId)
       return
     }
-    case "order.placed": {
-      const orderId = String(row.payload.order_id ?? "")
-      if (!orderId) throw new Error("Outbox payload missing order_id.")
-      await assertOrderExistsForOutbox(orderId)
-
-      if (isNativePlatformMode()) {
-        const admin = createAdminClient()
-        await admin
-          ?.from("orders")
-          .update({
-            salesforce_sync_status: "skipped",
-            salesforce_sync_error: null,
-          })
-          .eq("id", orderId)
-        return
-      }
-
-      if (!isSalesforceConfigured()) throw new Error("Salesforce env vars not set.")
-      const sf = await getSalesforceConnectionStatus()
-      if (!sf.connected) throw new Error("Salesforce not connected.")
-      await syncOrderToSalesforce(orderId)
-      return
-    }
+    case "order.placed":
     case "order.outcome": {
       const orderId = String(row.payload.order_id ?? "")
       if (!orderId) throw new Error("Outbox payload missing order_id.")
       await assertOrderExistsForOutbox(orderId)
-
-      if (isNativePlatformMode()) {
-        const admin = createAdminClient()
-        await admin
-          ?.from("orders")
-          .update({
-            salesforce_sync_status: "skipped",
-            salesforce_sync_error: null,
-          })
-          .eq("id", orderId)
-        return
-      }
-
-      if (!isSalesforceConfigured()) throw new Error("Salesforce env vars not set.")
-      const sf = await getSalesforceConnectionStatus()
-      if (!sf.connected) throw new Error("Salesforce not connected.")
-      const outcome = row.payload.outcome === "lost" ? "lost" : "won"
-      const result = await syncOpportunityOutcomeForOrder(orderId, outcome)
-      if (!result.ok) {
-        if (result.message.includes("not found") || result.message.includes("no Salesforce Opportunity")) {
-          throw new OutboxOrphanedError(result.message)
-        }
-        throw new Error(result.message)
-      }
+      const admin = createAdminClient()
+      await admin
+        ?.from("orders")
+        .update({
+          salesforce_sync_status: "skipped",
+          salesforce_sync_error: null,
+        })
+        .eq("id", orderId)
       return
     }
     case "invoice.create": {

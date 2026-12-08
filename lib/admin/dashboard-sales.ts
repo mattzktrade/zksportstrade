@@ -159,7 +159,7 @@ async function loadDashboardSaleRows(sinceIso: string): Promise<DashboardSaleSou
   const dealColumns =
     "id, reference, stage, account_id, owner_profile_id, order_id, currency, total_amount, invoice_currency, invoice_fx_rate, created_at, closed_at"
 
-  const [recentOrders, openInvoices, paidInvoices, openDeals, wonByCreated, wonByClosed, cancelledOps] =
+  const [recentOrders, openInvoices, paidInvoices, openDeals, wonByCreated, wonByClosed] =
     await Promise.all([
       fetchAllRows<OrderLite>((from, to) =>
         supabase.from("orders").select(ORDER_COLUMNS).gte("created_at", sinceIso).order("id").range(from, to),
@@ -209,14 +209,6 @@ async function loadDashboardSaleRows(sinceIso: string): Promise<DashboardSaleSou
           .order("id")
           .range(from, to),
       ),
-      fetchAllRows<{ order_id: string }>((from, to) =>
-        supabase
-          .from("order_operations")
-          .select("order_id")
-          .eq("fulfilment_status", "cancelled")
-          .order("order_id")
-          .range(from, to),
-      ),
     ])
 
   const orders = [...recentOrders.data]
@@ -244,7 +236,7 @@ async function loadDashboardSaleRows(sinceIso: string): Promise<DashboardSaleSou
   const packageIds = [...new Set(orders.map((row) => String(row.package_id ?? "")).filter(Boolean))]
   const orderIds = orders.map((row) => String(row.id))
 
-  const [linkedDeals, packages, consumptions] = await Promise.all([
+  const [linkedDeals, packages, consumptions, cancelledOps] = await Promise.all([
     loadInChunks<DealLite>(dealIds, (chunk) => supabase.from("deals").select(dealColumns).in("id", chunk)),
     loadInChunks<{
       id: string
@@ -252,6 +244,9 @@ async function loadDashboardSaleRows(sinceIso: string): Promise<DashboardSaleSou
       races: { name: string; season: number | null } | Array<{ name: string; season: number | null }> | null
     }>(packageIds, (chunk) => supabase.from("packages").select("id, name, races(name, season)").in("id", chunk)),
     getConsumptionsForOrders(orderIds),
+    loadInChunks<{ order_id: string }>(orderIds, (chunk) =>
+      supabase.from("order_operations").select("order_id").in("order_id", chunk).eq("fulfilment_status", "cancelled"),
+    ),
   ])
 
   const accountIds = [
@@ -275,7 +270,7 @@ async function loadDashboardSaleRows(sinceIso: string): Promise<DashboardSaleSou
     list.push(invoice)
     invoicesByOrder.set(orderId, list)
   }
-  const cancelled = new Set(cancelledOps.data.map((row) => String(row.order_id)))
+  const cancelled = new Set(cancelledOps.map((row) => String(row.order_id)))
 
   const fromOrders = orders.map((row) => {
     const orderId = String(row.id)

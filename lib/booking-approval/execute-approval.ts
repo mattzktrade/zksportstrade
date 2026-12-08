@@ -3,7 +3,6 @@ import type { createClient } from "@/lib/supabase/server"
 import { sendOrderPlacedEmail } from "@/lib/email/send-order-placed"
 import { enqueueOrderIntegrationsServer } from "@/lib/integrations/enqueue-server"
 import { attachDealForCommittedOrder } from "@/lib/crm/attach-portal-deal"
-import { isSalesforceConfigured } from "@/lib/integrations/salesforce/config"
 import { mapPlaceOrderError } from "@/lib/orders/place-order-errors"
 
 const UUID_RE =
@@ -100,7 +99,6 @@ export async function executeBookingApproval(
   }
 
   const approvedOrderId = typeof row?.order_id === "string" ? row.order_id : ""
-  const packageId = String(req.package_id ?? "")
 
   if (approvedOrderId && preferredCostLayerId) {
     const guests = Math.max(0, Math.floor(Number(req.guests) || 0))
@@ -131,56 +129,13 @@ export async function executeBookingApproval(
       }
     }
 
-    // Push Stock Sources so Salesforce Remaining matches the chosen supplier layer.
-    if (packageId && isSalesforceConfigured()) {
-      try {
-        const { data: pkg } = await admin
-          .from("packages")
-          .select("id, salesforce_product_id, inventory_group_id")
-          .eq("id", packageId)
-          .maybeSingle()
-        let ledgerPackageId = packageId
-        try {
-          const { data: resolved } = await admin.rpc("resolve_cost_ledger_package_id", {
-            p_package_id: packageId,
-          })
-          if (typeof resolved === "string" && resolved.trim()) ledgerPackageId = resolved.trim()
-        } catch {
-          /* ignore */
-        }
-        const { data: ledgerPkg } = await admin
-          .from("packages")
-          .select("id, salesforce_product_id")
-          .eq("id", ledgerPackageId)
-          .maybeSingle()
-        const product2Id =
-          (ledgerPkg as { salesforce_product_id?: string | null } | null)?.salesforce_product_id?.trim() ||
-          (pkg as { salesforce_product_id?: string | null } | null)?.salesforce_product_id?.trim() ||
-          ""
-        if (product2Id && isSalesforceConfigured()) {
-          const { syncStockSourcesForProduct } = await import(
-            "@/lib/integrations/salesforce/stock-sources"
-          )
-          await syncStockSourcesForProduct({
-            admin,
-            packageId: ledgerPackageId,
-            product2Id,
-          })
-        }
-      } catch (e) {
-        console.warn(
-          "[approve booking] Stock Source sync after supplier choice failed:",
-          e instanceof Error ? e.message : e,
-        )
-      }
-    }
   }
 
   if (approvedOrderId) {
     const attached = await attachDealForCommittedOrder(approvedOrderId)
     if (!attached.ok) console.warn("[approve booking] Deal was not linked:", attached.message)
     const enq = await enqueueOrderIntegrationsServer(approvedOrderId, "trade_portal")
-    if (!enq.ok) console.warn("[approve booking] Salesforce sync not queued:", enq.message)
+    if (!enq.ok) console.warn("[approve booking] Order integrations not queued:", enq.message)
   }
 
   const emailResult = await sendOrderPlacedEmail({

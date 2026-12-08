@@ -12,7 +12,7 @@ import {
 } from "@/lib/crm/marketing-calendar"
 import { isDirectClientAccount, thankYouDue } from "@/lib/operations/fulfilment"
 import { isBookedDealStage } from "@/lib/crm/marketing-audience"
-import { isDeliveredRecipientStatus } from "@/lib/crm/marketing-newsletter-status"
+import { loadNewsletterStatsMap, type NewsletterStats } from "@/lib/crm/marketing-newsletter-stats"
 import { parseAccountKinds } from "@/lib/crm/account-kinds"
 
 export async function loadMarketingCalendar(now = new Date()): Promise<{
@@ -42,7 +42,13 @@ export async function loadMarketingCalendar(now = new Date()): Promise<{
       category: row.category ? String(row.category) : null,
     }))
     .filter((row) => isFormula1MarketingRace(row.category))
-  const stats = await loadNewsletterStats()
+  const calendarNewsletterIds = [
+    ...new Set((savedRows ?? []).map((row) => row.newsletter_id).filter(Boolean).map(String)),
+  ]
+  const [stats, opsByRace] = await Promise.all([
+    loadNewsletterStatsMap(admin, calendarNewsletterIds),
+    loadOpsThankYouByRace(races, today),
+  ])
   const saved: SavedCalendarItem[] = (savedRows ?? []).map((row) => {
     const audience = row.marketing_audiences as { name?: string } | { name?: string }[] | null
     const letter = row.marketing_newsletters as { name?: string } | { name?: string }[] | null
@@ -60,49 +66,20 @@ export async function loadMarketingCalendar(now = new Date()): Promise<{
       newsletterId: row.newsletter_id ?? null,
       audienceName: audienceName ?? null,
       newsletterName: newsletterName ?? (newsletters ?? []).find((item) => item.id === row.newsletter_id)?.name ?? null,
-      stats: row.newsletter_id ? stats.get(String(row.newsletter_id)) ?? null : null,
+      stats: row.newsletter_id ? calendarStats(stats.get(String(row.newsletter_id))) : null,
     }
   })
-  const opsByRace = await loadOpsThankYouByRace(races, today)
   return {
     races,
     rows: mergeCalendarRows({ races, saved, opsByRace, today }),
   }
 }
 
-async function loadNewsletterStats(): Promise<
-  Map<string, { sent: number; clicks: number; enquiries: number; bookings: number }>
-> {
-  const admin = createAdminClient()
-  const map = new Map<string, { sent: number; clicks: number; enquiries: number; bookings: number }>()
-  if (!admin) return map
-  const [{ data: recipients }, { data: attributions }] = await Promise.all([
-    fetchAllRows<{ newsletter_id: string; status: string; first_clicked_at: string | null }>((from, to) =>
-      admin
-        .from("marketing_newsletter_recipients")
-        .select("newsletter_id, status, first_clicked_at")
-        .order("id")
-        .range(from, to),
-    ),
-    fetchAllRows<{ newsletter_id: string; kind: string }>((from, to) =>
-      admin.from("marketing_attributions").select("newsletter_id, kind").order("id").range(from, to),
-    ),
-  ])
-  for (const row of recipients) {
-    const id = String(row.newsletter_id)
-    const current = map.get(id) ?? { sent: 0, clicks: 0, enquiries: 0, bookings: 0 }
-    if (isDeliveredRecipientStatus(row.status)) current.sent += 1
-    if (row.first_clicked_at) current.clicks += 1
-    map.set(id, current)
-  }
-  for (const row of attributions ?? []) {
-    const id = String(row.newsletter_id)
-    const current = map.get(id) ?? { sent: 0, clicks: 0, enquiries: 0, bookings: 0 }
-    if (row.kind === "enquiry") current.enquiries += 1
-    if (row.kind === "booking") current.bookings += 1
-    map.set(id, current)
-  }
-  return map
+function calendarStats(
+  stats: NewsletterStats | undefined,
+): { sent: number; clicks: number; enquiries: number; bookings: number } | null {
+  if (!stats) return null
+  return { sent: stats.sent, clicks: stats.clicks, enquiries: stats.enquiries, bookings: stats.bookings }
 }
 
 async function loadOpsThankYouByRace(

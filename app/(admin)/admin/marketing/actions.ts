@@ -23,6 +23,11 @@ import {
   startNewsletterSending,
   stopNewsletterSending,
 } from "@/lib/crm/marketing-newsletter-process"
+import {
+  emptyNewsletterStats,
+  loadNewsletterStatsMap,
+  type NewsletterSendProgress,
+} from "@/lib/crm/marketing-newsletter-stats"
 import { sendMarketingNewsletterEmail } from "@/lib/email/send-marketing-newsletter"
 import { marketingUnsubscribeUrl } from "@/lib/crm/marketing-unsubscribe"
 import { raceSeriesKey } from "@/lib/crm/race-series"
@@ -458,6 +463,31 @@ export async function resumeMarketingNewsletterSending(input: {
   const result = await resumeNewsletterSending({ newsletterId: input.newsletterId })
   revalidateNewsletter(input.newsletterId)
   return result
+}
+
+/** Lightweight poll for send progress; avoids re-rendering the whole page every few seconds. */
+export async function getNewsletterSendProgress(input: {
+  newsletterIds: string[]
+}): Promise<NewsletterSendProgress[]> {
+  const gate = await requireMarketing()
+  if (!gate.ok) return []
+  const ids = [...new Set(input.newsletterIds.map((id) => id.trim()).filter(Boolean))].slice(0, 50)
+  if (ids.length === 0) return []
+  const [{ data: rows }, stats] = await Promise.all([
+    gate.admin.from("marketing_newsletters").select("id, status").in("id", ids),
+    loadNewsletterStatsMap(gate.admin, ids),
+  ])
+  return (rows ?? []).map((row) => {
+    const counts = stats.get(String(row.id)) ?? emptyNewsletterStats()
+    return {
+      id: String(row.id),
+      status: String(row.status),
+      sent: counts.sent,
+      pending: counts.pending,
+      failed: counts.failed,
+      clicks: counts.clicks,
+    }
+  })
 }
 
 export async function sendNewsletterTest(input: {

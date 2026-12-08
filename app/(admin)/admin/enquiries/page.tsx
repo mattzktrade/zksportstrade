@@ -2,7 +2,6 @@ import { redirect } from "next/navigation"
 import { requireAdmin } from "@/lib/admin/require-admin"
 import {
   countBoardDealsUpdatedThisMonth,
-  getCrmAccountOptions,
   getDealListRows,
   getDealPackagePicker,
   type DealListRow,
@@ -25,10 +24,15 @@ import {
 import { isAwaitingZkApprovalDeal, uniqueDealIds } from "@/lib/admin/deal-link"
 import { listMarketingOutreachForDeals, loadMarketingOutreachAdmin } from "@/lib/integrations/marketing-leads/outreach-store"
 import { toEnquiryOutreachBadge } from "@/lib/integrations/marketing-leads/outreach-labels"
-import { expirePastEventEnquiries } from "@/lib/crm/expire-past-event-enquiries"
 import { listCallAttemptsForDeals } from "@/lib/crm/call-attempts-store"
-import { EnquiriesClient } from "./enquiries-client"
+import nextDynamic from "next/dynamic"
 import { AdminRouteShell } from "@/components/admin/admin-route-shell"
+import { PageLoadingSpinner } from "@/components/page-loading-spinner"
+
+const EnquiriesClient = nextDynamic(
+  () => import("./enquiries-client").then((m) => ({ default: m.EnquiriesClient })),
+  { loading: () => <PageLoadingSpinner /> },
+)
 
 export const dynamic = "force-dynamic"
 
@@ -69,22 +73,19 @@ async function EnquiriesPageBody({
 }: {
   searchParams: Promise<{ enquiry?: string; stage?: string; owner?: string; view?: string; event?: string; source?: string }>
 }) {
-  const expiry = expirePastEventEnquiries()
   const profile = await requireAdmin()
   const { enquiry: initialSelectedId, stage: stageParam, owner: ownerParam, view: viewParam, event: eventParam, source: sourceParam } = await searchParams
   const selectedId = initialSelectedId?.trim() || null
-  const [allDeals, selectedRows, packagePicker, accountOptions, staffOptions, suppliers, bookingForms, awaitingZkDealIdsRaw, convertedThisMonth] =
+  const [allDeals, selectedRows, packagePicker, staffOptions, suppliers, bookingForms, awaitingZkDealIdsRaw, convertedThisMonth] =
     await Promise.all([
       getDealListRows({ stages: ENQUIRY_PIPELINE_STAGES, summary: true }),
       selectedId ? getDealListRows({ ids: [selectedId] }) : Promise.resolve([] as DealListRow[]),
       getDealPackagePicker(),
-      getCrmAccountOptions(),
       getSalesStaffOptions(),
       getSuppliers(),
       getBookingFormsForDeals(),
       listNativeBookingFormsAwaitingApprovalDealIds(),
       countBoardDealsUpdatedThisMonth(DEAL_BOARD_STAGES),
-      expiry,
     ])
 
   const awaitingZkDealIds = uniqueDealIds(awaitingZkDealIdsRaw)
@@ -125,7 +126,7 @@ async function EnquiriesPageBody({
         packageOptions={createPackageOptions}
         createEventOptions={eventOptions}
         stockProducts={packageOptions}
-        accountOptions={accountOptions}
+        accountOptions={[]}
         staffOptions={staffOptions}
         currentCanManageDeals={hasCmsPermission(profile, "deals.manage")}
         currentCanSendBookingForm={canSendNativeBookingForm(profile)}

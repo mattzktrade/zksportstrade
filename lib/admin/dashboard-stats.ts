@@ -12,7 +12,7 @@ function one<T>(value: T | T[] | null | undefined): T | null {
   return Array.isArray(value) ? (value[0] ?? null) : value
 }
 
-/** Trade-portal orders needing finance or ops follow-up (excludes Wix). */
+/** Trade-portal orders needing finance or ops follow-up (excludes prepaid website checkouts). */
 export async function getDashboardActionCounts(): Promise<DashboardActionCounts> {
   noStore()
   const supabase = await createClient()

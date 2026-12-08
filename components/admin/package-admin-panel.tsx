@@ -27,7 +27,6 @@ import { mergePackageFaqs, parsePackageFaqs, suggestedPackageFaqs, type PackageF
 import { LinkedDayInventoryToolbar } from "@/components/admin/linked-day-packages-panel"
 import { LinkSharedInventoryPanel } from "@/components/admin/link-shared-inventory-panel"
 import { FulfilmentBlocksPanel } from "@/components/admin/fulfilment-blocks-panel"
-import type { WixChannelListingRow } from "@/lib/admin/wix-channel-listings"
 import type { FulfilmentBlockWithUsage } from "@/lib/admin/fulfilment-blocks"
 import type { PurchaseOrderRow } from "@/lib/admin/purchase-orders"
 import {
@@ -180,7 +179,6 @@ export type PackageAdminPanelSection = "all" | "details" | "inventory" | "visibi
 export function PackageAdminPanel({
   initial,
   races,
-  wixListings = [],
   linkedPackages = [],
   linkedShellPackages = [],
   linkedDayOverview,
@@ -192,7 +190,6 @@ export function PackageAdminPanel({
 }: {
   initial: AdminPackageRow
   races: AdminRaceOption[]
-  wixListings?: WixChannelListingRow[]
   linkedPackages?: LinkedInventoryPackage[]
   linkedShellPackages?: LinkedInventoryShellPackage[]
   linkedDayOverview?: LinkedDayPackageOverview
@@ -942,7 +939,7 @@ export function PackageAdminPanel({
 
       {showIntegrations ? (
         <div className={cn(showDetails && section === "all" && "border-t border-border pt-6")}>
-          <PackageIntegrationPanel initial={initial} wixListings={wixListings} compact={section === "all"} />
+          <PackageIntegrationPanel initial={initial} compact={section === "all"} />
         </div>
       ) : null}
 
@@ -1095,7 +1092,6 @@ export function PackageAdminPanel({
               qtyAvailable={qtyAvailable}
               purchaseOrders={purchaseOrders}
               fulfilmentBlocks={fulfilmentBlocks}
-              hasSalesforceProduct={!!initial.salesforce_product_id?.trim()}
               fulfilmentSoldByLayer={{
                 ...(initial.fulfilment_sold_by_layer ?? {}),
                 ...linkedPackages.reduce<Record<string, number>>((acc, p) => {

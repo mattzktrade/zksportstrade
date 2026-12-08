@@ -10,7 +10,6 @@ import type { LinkedDayPackageOverview } from "@/lib/admin/linked-day-package-ov
 import { adminCatalogProductTitleFromPackage } from "@/lib/admin/catalog-product-title"
 import type { PackageDealSaleRow } from "@/lib/crm/deal-types"
 import type { AdminOrderListRow } from "@/lib/orders/queries"
-import type { WixChannelListingRow } from "@/lib/admin/wix-channel-listings"
 import type { FulfilmentBlockWithUsage } from "@/lib/admin/fulfilment-blocks"
 import type { PurchaseOrderRow } from "@/lib/admin/purchase-orders"
 import { adminPackagePath, type AdminPackageTab } from "@/lib/admin/package-link"
@@ -86,7 +85,6 @@ export function PackageDetailClient({
   races,
   orders,
   deals = [],
-  wixListings = [],
   linkedPackages = [],
   linkedShellPackages = [],
   linkedDayOverview,
@@ -100,7 +98,6 @@ export function PackageDetailClient({
   races: AdminRaceOption[]
   orders: AdminOrderListRow[]
   deals?: PackageDealSaleRow[]
-  wixListings?: WixChannelListingRow[]
   linkedPackages?: LinkedInventoryPackage[]
   linkedShellPackages?: LinkedInventoryShellPackage[]
   linkedDayOverview?: LinkedDayPackageOverview
@@ -114,8 +111,6 @@ export function PackageDetailClient({
   const [activeTab, setActiveTab] = useState<AdminPackageTab>(initialTab)
   const [livePkg, setLivePkg] = useState(pkg)
   const [liveLinkedPackages, setLiveLinkedPackages] = useState(linkedPackages)
-  const [liveWixListings, setLiveWixListings] = useState(wixListings)
-
   useEffect(() => {
     setLivePkg(pkg)
   }, [pkg])
@@ -123,10 +118,6 @@ export function PackageDetailClient({
   useEffect(() => {
     setLiveLinkedPackages(linkedPackages)
   }, [linkedPackages])
-
-  useEffect(() => {
-    setLiveWixListings(wixListings)
-  }, [wixListings])
 
   useEffect(() => {
     setActiveTab(initialTab)
@@ -216,7 +207,6 @@ export function PackageDetailClient({
           <PackageAdminPanel
             initial={livePkg}
             races={races}
-            wixListings={liveWixListings}
             linkedPackages={liveLinkedPackages}
             section="details"
             onDeleted={() => router.push("/admin/catalog")}
@@ -225,7 +215,6 @@ export function PackageDetailClient({
           <PackageAdminPanel
             initial={livePkg}
             races={races}
-            wixListings={liveWixListings}
             linkedPackages={liveLinkedPackages}
             linkedShellPackages={linkedShellPackages}
             linkedDayOverview={linkedDayOverview}
@@ -238,7 +227,6 @@ export function PackageDetailClient({
           <PackageAdminPanel
             initial={livePkg}
             races={races}
-            wixListings={liveWixListings}
             linkedPackages={liveLinkedPackages}
             section="visibility"
           />

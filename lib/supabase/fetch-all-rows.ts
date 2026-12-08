@@ -1,3 +1,5 @@
+import { cache } from "react"
+
 /** PostgREST/Supabase silently caps a single request at this many rows. */
 export const SUPABASE_PAGE_SIZE = 1000
 
@@ -57,21 +59,54 @@ export function isTransientPostgrestError(error: { message?: string } | null | u
   return Boolean(error?.message && TRANSIENT_FETCH.test(error.message))
 }
 
-let activeRequests = 0
-const requestWaiters: Array<() => void> = []
-const MAX_CONCURRENT_REQUESTS = 6
+type Gate = { active: number; max: number; waiters: Array<() => void> }
 
-/** Share one process-wide cap so overlapping admin pages cannot stampede PostgREST. */
-export async function withRequestGate<T>(run: () => Promise<T>): Promise<T> {
-  if (activeRequests >= MAX_CONCURRENT_REQUESTS) {
-    await new Promise<void>((resolve) => requestWaiters.push(resolve))
+const MAX_CONCURRENT_REQUESTS_PER_RENDER = 6
+const MAX_CONCURRENT_REQUESTS_PER_PROCESS = 24
+
+/** Fluid compute serves many users from one process, so this ceiling is shared by everyone. */
+const processGate: Gate = { active: 0, max: MAX_CONCURRENT_REQUESTS_PER_PROCESS, waiters: [] }
+/** Cron, route handlers and tests have no React request scope; they share this one. */
+const unscopedGate: Gate = { active: 0, max: MAX_CONCURRENT_REQUESTS_PER_RENDER, waiters: [] }
+const renderGate = cache((): Gate => ({ active: 0, max: MAX_CONCURRENT_REQUESTS_PER_RENDER, waiters: [] }))
+
+function currentRenderGate(): Gate {
+  const gate = renderGate()
+  // Outside a React server render cache() does not memoise, so each call is a new object.
+  return gate === renderGate() ? gate : unscopedGate
+}
+
+async function acquire(gate: Gate): Promise<void> {
+  if (gate.active < gate.max) {
+    gate.active += 1
+    return
   }
-  activeRequests += 1
+  // release() hands its slot straight to us, so `active` is not incremented here.
+  await new Promise<void>((resolve) => gate.waiters.push(resolve))
+}
+
+function release(gate: Gate) {
+  const next = gate.waiters.shift()
+  if (next) next()
+  else gate.active -= 1
+}
+
+/**
+ * Caps PostgREST calls per page render, under a higher process-wide ceiling,
+ * so one heavy admin page cannot starve every other user on the same instance.
+ */
+export async function withRequestGate<T>(run: () => Promise<T>): Promise<T> {
+  const gate = currentRenderGate()
+  await acquire(gate)
   try {
-    return await run()
+    await acquire(processGate)
+    try {
+      return await run()
+    } finally {
+      release(processGate)
+    }
   } finally {
-    activeRequests -= 1
-    requestWaiters.shift()?.()
+    release(gate)
   }
 }
 

@@ -1,9 +1,4 @@
-import { getSalesforceConfig, isSalesforceConfigured } from "@/lib/integrations/salesforce/config"
-import {
-  getSalesforceConnectionStatus,
-  getStoredInstanceUrl,
-} from "@/lib/integrations/salesforce/settings-store"
-import { syncLinkedGroupInventoryFromSalesforce } from "@/lib/inventory/linked-group-inventory"
+import { reconcileLinkedGroupFromPortalSales } from "@/lib/inventory/linked-group-inventory"
 import { createAdminClient } from "@/lib/supabase/admin"
 
 export type RepairedPackage = {
@@ -23,7 +18,7 @@ export type RepairLinkedGroupResult =
     }
   | { ok: false; message: string }
 
-/** Copy each linked package's sellable qty from its Salesforce Product2, then min() the 3-day. */
+/** Recalculate linked-group sellable from portal / website / imported sales. */
 export async function repairLinkedGroupInventory(parentPackageId: string): Promise<RepairLinkedGroupResult> {
   const admin = createAdminClient()
   if (!admin) return { ok: false, message: "Supabase service role is not configured." }
@@ -54,52 +49,16 @@ export async function repairLinkedGroupInventory(parentPackageId: string): Promi
     return { ok: false, message: "No linked inventory group on this package." }
   }
 
-  if (!isSalesforceConfigured()) {
-    try {
-      const { reconcileLinkedGroupFromPortalSales } = await import(
-        "@/lib/inventory/linked-group-inventory"
-      )
-      const changed = await reconcileLinkedGroupFromPortalSales(admin, parent.inventory_group_id)
-      return {
-        ok: true,
-        repaired: [],
-        threeDaySellable: null,
-        warnings: [],
-        message: changed
-          ? "Linked inventory reconciled from portal sales."
-          : "Linked inventory already matches portal sales.",
-      }
-    } catch (e) {
-      return { ok: false, message: e instanceof Error ? e.message : String(e) }
-    }
-  }
-  const connection = await getSalesforceConnectionStatus()
-  if (!connection.connected) {
-    return { ok: false, message: "Salesforce is not connected. Connect under Admin → Integrations." }
-  }
-  const instanceUrl = (await getStoredInstanceUrl()) ?? process.env.SALESFORCE_INSTANCE_URL?.trim() ?? ""
-  const config = getSalesforceConfig(instanceUrl || undefined)
-  if (!config) return { ok: false, message: "Salesforce config missing." }
-
   try {
-    const result = await syncLinkedGroupInventoryFromSalesforce(admin, parent.inventory_group_id, config)
-    const lines = result.updated
-      .sort((a, b) => {
-        if (a.duration === "3_day") return -1
-        if (b.duration === "3_day") return 1
-        return a.name.localeCompare(b.name)
-      })
-      .map((r) => `${r.name}: ${r.sellable}`)
-
+    const changed = await reconcileLinkedGroupFromPortalSales(admin, parent.inventory_group_id)
     return {
       ok: true,
-      repaired: result.updated,
-      threeDaySellable: result.threeDaySellable,
+      repaired: [],
+      threeDaySellable: null,
       warnings: [],
-      message:
-        lines.length > 0
-          ? `Synced from Salesforce — ${lines.join(" · ")}`
-          : "No packages with a Salesforce Product Id were updated.",
+      message: changed
+        ? "Linked inventory reconciled from portal sales."
+        : "Linked inventory already matches portal sales.",
     }
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : String(e) }

@@ -37,7 +37,7 @@ import {
 import { formatMoney } from "@/lib/format/money"
 import { adminPackagePath } from "@/lib/admin/package-link"
 import { adminAccountPath, adminContactPath, adminSupplierPath } from "@/lib/crm/profile-links"
-import { mergeCrmAccountOptions } from "@/lib/crm/party-search"
+import { crmAccountOptionFromListedParty, mergeCrmAccountOptions } from "@/lib/crm/party-search"
 import { useDealWorkspaceOptions } from "@/lib/admin/use-deal-workspace-options"
 import { deleteOrderGuest, saveOrderGuests } from "@/app/(admin)/admin/operations/actions"
 import { OperationsGuestEditor, type GuestDraft } from "@/app/(admin)/admin/operations/guest-editor"
@@ -292,7 +292,17 @@ export function DealDetailClient({
   const [showCommercial, setShowCommercial] = useState(false)
   const [editAccountId, setEditAccountId] = useState(deal.account_id ?? "")
   const [editContactId, setEditContactId] = useState(deal.primary_contact_id ?? "")
-  const [knownAccounts, setKnownAccounts] = useState<CrmAccountOption[]>([])
+  const [knownAccounts, setKnownAccounts] = useState<CrmAccountOption[]>(() => {
+    const option = crmAccountOptionFromListedParty({
+      accountId: deal.account_id,
+      accountName: client.accountName,
+      contactId: deal.primary_contact_id,
+      contactName: client.contactName,
+      contactEmail: client.contactEmail,
+      contactPhone: client.contactPhone,
+    })
+    return option ? [option] : []
+  })
   const clientAccounts = useMemo(
     () => mergeCrmAccountOptions([...accountOptions, ...knownAccounts]),
     [accountOptions, knownAccounts],

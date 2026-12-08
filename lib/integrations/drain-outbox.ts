@@ -1,6 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin"
 import { processIntegrationOutbox, type ProcessOutboxResult } from "@/lib/integrations/process-outbox"
-import { pullInventoryFromSalesforce } from "@/lib/integrations/salesforce/pull-inventory-from-salesforce"
 
 /** Serializes drains so parallel `after()` callbacks cannot process the same outbox row twice. */
 let drainMutex: Promise<void> = Promise.resolve()
@@ -8,7 +7,7 @@ let drainMutex: Promise<void> = Promise.resolve()
 export type DrainOutboxOptions = {
   /** Max processing rounds (each round handles up to 20 jobs). Default 12. */
   maxRounds?: number
-  /** Skip the pre-drain Salesforce inventory pull when caller already did it. */
+  /** Unused. Inventory pull to Salesforce is retired. */
   skipInventoryPull?: boolean
   /** Stop early once this order has no pending outbox jobs. */
   orderId?: string
@@ -55,23 +54,6 @@ async function hasPendingOutboxForPackage(packageId: string): Promise<boolean> {
 async function drainIntegrationOutboxInner(
   options: DrainOutboxOptions = {},
 ): Promise<ProcessOutboxResult> {
-  // Inventory pull runs on the integration cron (and explicit admin "Pull" actions), not on
-  // every outbox drain — otherwise each "Queue Salesforce sync" re-ran closed-won logic.
-  const skipInventoryPull = options.skipInventoryPull ?? true
-  if (!skipInventoryPull) {
-    try {
-      const { isSalesforceRuntimeEnabled } = await import("@/lib/platform/runtime-mode")
-      if (isSalesforceRuntimeEnabled()) {
-        await pullInventoryFromSalesforce()
-      }
-    } catch (e) {
-      console.warn(
-        "[integrations] Salesforce inventory pull before outbox drain failed:",
-        e instanceof Error ? e.message : e,
-      )
-    }
-  }
-
   const maxRounds = options.maxRounds ?? 12
   let last: ProcessOutboxResult = {
     processed: 0,

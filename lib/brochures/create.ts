@@ -1,7 +1,5 @@
 import { revalidatePath } from "next/cache"
 import type { SupabaseClient } from "@supabase/supabase-js"
-import { enqueueProductUpsert, productUpsertIdempotencyKey } from "@/lib/integrations/enqueue"
-import { scheduleOutboxDrain } from "@/lib/integrations/schedule-drain"
 import {
   BROCHURE_PACKAGE_SELECT,
   brochureContentFromPackage,
@@ -16,38 +14,6 @@ import { brochureFilename, zkBrochureFilename } from "@/lib/brochures/text"
 import { BrochureInsufficientImagesError, type BrochureCreateResult } from "@/lib/brochures/types"
 import { isMissingZkBrochureUrlColumnError, withoutZkBrochureUrl } from "@/lib/catalog/columns"
 import { createAdminClient } from "@/lib/supabase/admin"
-
-async function queueBrochureListingSync(
-  userSupabase: SupabaseClient,
-  admin: NonNullable<ReturnType<typeof createAdminClient>>,
-  packageId: string,
-) {
-  const queued = await enqueueProductUpsert(userSupabase, packageId)
-  if (queued.ok) return
-
-  const now = new Date().toISOString()
-  const { error } = await admin.from("integration_outbox").upsert(
-    {
-      event_type: "product.upsert",
-      idempotency_key: productUpsertIdempotencyKey(packageId),
-      payload: { package_id: packageId, triggered_at: now },
-      status: "pending",
-      attempts: 0,
-      last_error: null,
-      processed_at: null,
-    },
-    { onConflict: "idempotency_key" },
-  )
-  if (error) {
-    console.warn("[brochure] listing sync not queued:", error.message)
-    return
-  }
-  await admin
-    .from("packages")
-    .update({ integration_sync_status: "pending", integration_sync_error: null })
-    .eq("id", packageId)
-  scheduleOutboxDrain({ packageId })
-}
 
 export async function createPackageBrochureForId(input: {
   supabase: SupabaseClient
@@ -136,8 +102,6 @@ export async function createPackageBrochureForId(input: {
     updateError = retry.error
   }
   if (updateError) return { ok: false, message: updateError.message }
-
-  await queueBrochureListingSync(input.supabase, admin, id)
 
   revalidatePath("/admin/catalog")
   revalidatePath("/admin/inventory")
