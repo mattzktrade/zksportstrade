@@ -11,7 +11,7 @@ export const DIRECTORY_EVENT_RELATIONS: Array<{ id: DirectoryEventRelation; labe
   { id: "interested", label: "Marked interested" },
 ]
 
-/** `booked` = has a booking; `lead` = no booking; `mismatch` = Client/Lead label disagrees with bookings. */
+/** `booked` = has a booking; `lead` = no booking; `mismatch` = Client/Lead disagrees with bookings and was not set by hand. */
 export type DirectoryStatusFilter = "" | "booked" | "lead" | "mismatch"
 
 export type DirectoryTypeFilter = AccountKind | "unspecified"
@@ -62,12 +62,15 @@ export function accountMatchesEvent(
 }
 
 export function accountMatchesStatus(
-  client: Pick<ClientDirectoryRow, "has_booking" | "lifecycle">,
+  client: Pick<ClientDirectoryRow, "has_booking" | "lifecycle" | "lifecycle_manual">,
   status: DirectoryStatusFilter,
 ): boolean {
   if (status === "booked") return client.has_booking
   if (status === "lead") return !client.has_booking
-  if (status === "mismatch") return (client.lifecycle === "client") !== client.has_booking
+  if (status === "mismatch") {
+    if (client.lifecycle_manual) return false
+    return (client.lifecycle === "client") !== client.has_booking
+  }
   return true
 }
 

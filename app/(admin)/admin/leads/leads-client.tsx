@@ -758,7 +758,7 @@ export function LeadsClient({
               "h-9 rounded-md border bg-white px-3 text-[9px]",
               statusFilter && "border-primary/50 text-primary",
             )}
-            title="Booked = a signed-or-later deal or a non-cancelled order, for any event"
+            title="Booked = a signed-or-later deal or a non-cancelled order, for any event. Needs checking = Client with no booking, or Lead with a booking, unless staff set the status by hand."
           >
             <option value="">All statuses</option>
             <option value="booked">Booked clients (any event)</option>
@@ -891,7 +891,7 @@ export function LeadsClient({
                 type="button"
                 onClick={() => setListState((current) => ({ ...current, statusFilter: "mismatch" }))}
                 className="rounded-full bg-red-50 px-2.5 py-1 font-semibold text-red-700 hover:bg-red-100"
-                title="Client/Lead label does not match their bookings"
+                title="Client/Lead label does not match their bookings. Statuses set by hand are left out."
               >
                 {mismatchCount} status{mismatchCount === 1 ? "" : "es"} to check
               </button>
