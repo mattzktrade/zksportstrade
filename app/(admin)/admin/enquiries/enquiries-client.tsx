@@ -83,7 +83,6 @@ import {
   enquiryTemperatureLabel,
   enquiryTemperatureTone,
   isEnquiryCrmStage,
-  isExpiredEnquiry,
   isOpenEnquiry,
   relativeActivityTime,
   suggestedEnquiryAction,
@@ -451,7 +450,7 @@ export function EnquiriesClient({
     })
   }, [deals, eventFilter, ownerFilter, query, sourceFilter, temperatureFilter])
 
-  const liveScoped = useMemo(() => scoped.filter((deal) => !isExpiredEnquiry(deal)), [scoped])
+  const liveScoped = useMemo(() => scoped.filter(isOpenEnquiry), [scoped])
 
   const filtered = useMemo(() => {
     if (kpiFilter === "attention") return scoped.filter(enquiryNeedsAttention)
@@ -538,7 +537,7 @@ export function EnquiriesClient({
     })
   }, [filtered])
 
-  const openEnquiries = scoped.filter(isOpenEnquiry)
+  const openEnquiries = liveScoped
   const newCount = scoped.filter((deal) => enquiryCrmStageFromDeal(deal) === "new").length
   const warmCount = liveScoped.filter((deal) => enquiryTemperatureFromDeal(deal) === "warm").length
   const coldCount = liveScoped.filter((deal) => enquiryTemperatureFromDeal(deal) === "cold").length

@@ -396,7 +396,7 @@ test("sales nav and deals list keep enquiries off the later pipeline", () => {
   assert.match(enquiriesClient, /onMovedToDeals/)
   assert.match(enquiriesClient, /kpiFilter === "attention"/)
   assert.match(enquiriesClient, /liveScoped/)
-  assert.match(enquiriesClient, /isExpiredEnquiry/)
+  assert.match(enquiriesClient, /scoped.filter\(isOpenEnquiry\)/)
   assert.match(enquiriesClient, /!stageTab \|\| stageTab === "all"\) return liveScoped/)
   assert.match(enquiriesClient, /No owner, or the next step is overdue/)
   assert.match(enquiriesClient, /EnquirySelectableStageSelect/)

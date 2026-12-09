@@ -166,7 +166,7 @@ test("past-event enquiries read as Expired and leave the task lists", () => {
   assert.match(actions, /closedEnquiry \? null : deal\.next_action_due_at/)
   const enquiriesClient = readFileSync("app/(admin)/admin/enquiries/enquiries-client.tsx", "utf8")
   assert.match(enquiriesClient, /liveScoped/)
-  assert.match(enquiriesClient, /isExpiredEnquiry/)
+  assert.match(enquiriesClient, /scoped.filter\(isOpenEnquiry\)/)
   assert.match(enquiriesClient, /warmCount = liveScoped/)
   assert.match(enquiriesClient, /coldCount = liveScoped/)
   assert.match(enquiriesClient, /!stageTab \|\| stageTab === "all"\) return liveScoped/)
