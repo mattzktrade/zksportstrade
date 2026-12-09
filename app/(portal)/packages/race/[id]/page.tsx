@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation"
+import { agentCanSkipBookingApproval } from "@/lib/catalog/paddock-club"
 import { getRaceCatalog } from "@/lib/catalog/queries"
 import { getPortalProfile } from "@/lib/supabase/profile"
 import { RacePackagesClient } from "./race-packages-client"
@@ -23,6 +24,7 @@ export default async function RacePackagesPage({
       race={catalog.race}
       racePackages={catalog.packages}
       highlightPackageId={highlightPackageId?.trim() || undefined}
+      canSkipBookingApproval={agentCanSkipBookingApproval(profile)}
     />
   )
 }

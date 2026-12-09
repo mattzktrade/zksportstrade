@@ -191,7 +191,7 @@ export const HELP_TOPICS: HelpTopic[] = [
           },
           {
             title: "Agents",
-            body: "Approved portal logins — the people who can browse and book online. Not the same list as Sales → Accounts.",
+            body: "Approved portal logins — the people who can browse and book online. Promote a trusted partner to Authorised so they can buy Paddock Club immediately. Not the same list as Sales → Accounts.",
             href: "/admin/agents",
           },
           {
@@ -917,7 +917,19 @@ export const HELP_TOPICS: HelpTopic[] = [
     nav: "Trade portal",
     title: "Trade portal",
     summary: "Approvals, agent bookings, and portal holds.",
-    keywords: ["agent", "portal", "pending", "paddock", "place order", "approve", "user", "registration"],
+    keywords: [
+      "agent",
+      "portal",
+      "pending",
+      "paddock",
+      "place order",
+      "approve",
+      "user",
+      "registration",
+      "authorised",
+      "authorized",
+      "tier",
+    ],
     blocks: [
       {
         type: "p",
@@ -933,12 +945,23 @@ export const HELP_TOPICS: HelpTopic[] = [
         ],
       },
       {
+        type: "steps",
+        title: "Promote an authorised Paddock Club agent",
+        items: [
+          "Open Portal → Agents.",
+          "Only promote official authorised F1 Paddock Club partners — typically around ten accounts.",
+          "Set Level to Authorised. They skip the Paddock request and checkout immediately, like other packages.",
+          "Move them back to Standard if that privilege should stop. Existing bookings stay in place.",
+        ],
+      },
+      {
         type: "bullets",
         title: "Paddock requests",
         items: [
-          "Some packages cannot be booked instantly. The agent submits a request instead.",
+          "Standard agents cannot book Paddock Club instantly. They submit a request instead.",
           "You approve or reject it. Approving creates the booking and emails the agent.",
           "If more than one supplier can cover the party, pick the one you want before you approve.",
+          "Authorised agents do not appear in this queue for new Paddock sales — they book directly.",
         ],
       },
       {

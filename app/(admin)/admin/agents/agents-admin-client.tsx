@@ -1,14 +1,64 @@
 "use client"
 
-import { Fragment, useMemo, useState } from "react"
+import { Fragment, useMemo, useState, useTransition } from "react"
 import Link from "next/link"
-import { ChevronDown, ChevronRight } from "lucide-react"
+import { useRouter } from "next/navigation"
+import { toast } from "sonner"
+import { ChevronDown, ChevronRight, Loader2 } from "lucide-react"
+import { setAgentPaddockDirectBooking } from "@/app/(admin)/actions"
 import { adminPackagePath } from "@/lib/admin/package-link"
 import type { AdminAgentWithStats } from "@/lib/admin/queries"
 import { AdminInvoiceStatusSelect } from "@/components/admin-invoice-status-select"
 import { formatMoney } from "@/lib/format/money"
 import { usePersistedAdminFilters } from "@/lib/admin/use-persisted-admin-filters"
 import { pageSearchProps } from "@/lib/browser/laptop-qol"
+
+function agentLabel(agent: AdminAgentWithStats): string {
+  return agent.company_name?.trim() || agent.full_name?.trim() || agent.email
+}
+
+function confirmLevelChange(agent: AdminAgentWithStats, nextAuthorised: boolean): boolean {
+  const name = agentLabel(agent)
+  if (nextAuthorised) {
+    return window.confirm(
+      `Promote ${name} to Authorised?\n\nThey will skip Paddock Club request booking and create a real booking immediately, like other packages. Only promote official authorised F1 Paddock Club agents.`,
+    )
+  }
+  return window.confirm(
+    `Move ${name} back to Standard?\n\nThey will need to request Paddock Club bookings again. Other packages stay instant.`,
+  )
+}
+
+function AgentLevelSelect({
+  agent,
+  busy,
+  onChange,
+}: {
+  agent: AdminAgentWithStats
+  busy: boolean
+  onChange: (nextAuthorised: boolean) => void
+}) {
+  const authorised = agent.paddock_direct_booking === true
+  return (
+    <span className="inline-flex items-center gap-2">
+      <select
+        value={authorised ? "authorised" : "standard"}
+        disabled={busy}
+        aria-label={`Account level for ${agentLabel(agent)}`}
+        onClick={(event) => event.stopPropagation()}
+        onChange={(event) => {
+          event.stopPropagation()
+          onChange(event.target.value === "authorised")
+        }}
+        className="max-w-[140px] rounded-lg border border-border bg-background px-2 py-1.5 text-xs font-medium text-foreground disabled:opacity-50"
+      >
+        <option value="standard">Standard</option>
+        <option value="authorised">Authorised</option>
+      </select>
+      {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" /> : null}
+    </span>
+  )
+}
 
 export function AgentsAdminClient({
   rows,
@@ -17,20 +67,40 @@ export function AgentsAdminClient({
   rows: AdminAgentWithStats[]
   initialQuery?: string
 }) {
+  const router = useRouter()
+  const [pending, start] = useTransition()
+  const [activeId, setActiveId] = useState<string | null>(null)
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [filters, setFilters] = usePersistedAdminFilters(
-    "zk-admin-agents-filters-v1",
-    { query: "" },
+    "zk-admin-agents-filters-v2",
+    { query: "", authorisedOnly: false },
     { override: initialQuery.trim() ? { query: initialQuery } : null },
   )
   const needle = filters.query.trim().toLowerCase()
   const filtered = useMemo(() => {
-    if (!needle) return rows
     return rows.filter((a) => {
+      if (filters.authorisedOnly && a.paddock_direct_booking !== true) return false
+      if (!needle) return true
       const blob = `${a.email} ${a.full_name} ${a.company_name} ${a.mobile ?? ""} ${a.orderSearchBlob}`.toLowerCase()
       return blob.includes(needle)
     })
-  }, [needle, rows])
+  }, [filters.authorisedOnly, needle, rows])
+
+  function changeLevel(agent: AdminAgentWithStats, nextAuthorised: boolean) {
+    if (Boolean(agent.paddock_direct_booking) === nextAuthorised) return
+    if (!confirmLevelChange(agent, nextAuthorised)) return
+    setActiveId(agent.id)
+    start(async () => {
+      const res = await setAgentPaddockDirectBooking(agent.id, nextAuthorised)
+      setActiveId(null)
+      if (!res.ok) {
+        toast.error(res.message)
+        return
+      }
+      toast.success(res.message ?? "Agent level updated.")
+      router.refresh()
+    })
+  }
 
   return (
     <div className="space-y-4">
@@ -43,10 +113,21 @@ export function AgentsAdminClient({
           placeholder="Search name, company, email, order ref, or package"
           className="flex-1 min-w-[200px] max-w-md px-4 py-2 rounded-xl border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
         />
-        {needle ? (
+        <label className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={filters.authorisedOnly}
+            onChange={(event) =>
+              setFilters((current) => ({ ...current, authorisedOnly: event.target.checked }))
+            }
+            className="rounded border-border"
+          />
+          Authorised only
+        </label>
+        {needle || filters.authorisedOnly ? (
           <button
             type="button"
-            onClick={() => setFilters({ query: "" })}
+            onClick={() => setFilters({ query: "", authorisedOnly: false })}
             className="text-sm text-muted-foreground hover:text-foreground"
           >
             Clear
@@ -67,6 +148,7 @@ export function AgentsAdminClient({
             <th className="p-3 font-medium">Contact</th>
             <th className="p-3 font-medium">Mobile</th>
             <th className="p-3 font-medium">Email</th>
+            <th className="p-3 font-medium">Level</th>
             <th className="p-3 font-medium text-right tabular-nums">Orders</th>
             <th className="p-3 font-medium text-right tabular-nums">Unpaid inv.</th>
             <th className="p-3 font-medium min-w-[140px]">Net sales</th>
@@ -94,6 +176,13 @@ export function AgentsAdminClient({
                   <td className="p-3 text-muted-foreground">{a.full_name || "—"}</td>
                   <td className="p-3 text-muted-foreground whitespace-nowrap">{a.mobile?.trim() || "—"}</td>
                   <td className="p-3 text-muted-foreground">{a.email}</td>
+                  <td className="p-3">
+                    <AgentLevelSelect
+                      agent={a}
+                      busy={pending && activeId === a.id}
+                      onChange={(next) => changeLevel(a, next)}
+                    />
+                  </td>
                   <td className="p-3 text-right tabular-nums font-medium text-foreground">{a.orderCount}</td>
                   <td className="p-3 text-right tabular-nums">
                     {a.outstandingInvoiceCount > 0 ? (
@@ -109,7 +198,7 @@ export function AgentsAdminClient({
                 </tr>
                 {open && (
                   <tr key={`${a.id}-detail`} className="border-b border-border bg-muted/25">
-                    <td colSpan={9} className="p-0">
+                    <td colSpan={10} className="p-0">
                       <div className="px-4 py-4 sm:px-6 space-y-3">
                         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-muted-foreground">
                           <p>
@@ -200,7 +289,14 @@ export function AgentsAdminClient({
                   ) : null}
                 </div>
               </button>
-              <p className="text-xs text-muted-foreground">{a.revenueSummary}</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-muted-foreground">{a.revenueSummary}</p>
+                <AgentLevelSelect
+                  agent={a}
+                  busy={pending && activeId === a.id}
+                  onChange={(next) => changeLevel(a, next)}
+                />
+              </div>
               {open ? (
                 <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
                   {a.recentOrders.length === 0 ? (

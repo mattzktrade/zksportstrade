@@ -13,8 +13,12 @@ export default async function AdminAgentsPage({
 
   return (
     <div className="p-3 sm:p-6 lg:p-8 max-w-6xl space-y-6">
-      <div>
+      <div className="space-y-2">
         <h1 className="text-2xl font-bold text-foreground">Agents</h1>
+        <p className="text-sm text-muted-foreground max-w-3xl leading-relaxed">
+          Standard agents request Paddock Club bookings. Authorised agents (official F1 Paddock Club partners) skip that
+          request and checkout immediately, like other packages.
+        </p>
       </div>
 
       {rows.length === 0 ? (

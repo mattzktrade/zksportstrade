@@ -137,6 +137,12 @@ export function BookingRequestsAdminClient({ requests }: { requests: AdminBookin
                 <p className="font-medium">{r.agent?.full_name || "—"}</p>
                 <p className="text-muted-foreground">{r.agent?.company_name || "—"}</p>
                 <p className="text-muted-foreground">{r.agent?.email}</p>
+                {r.agent?.paddock_direct_booking ? (
+                  <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+                    This agent is Authorised and can book Paddock Club directly. Approving this request still creates a
+                    booking.
+                  </p>
+                ) : null}
               </div>
               <div className="sm:col-span-2">
                 <p className="text-xs font-semibold uppercase text-muted-foreground mb-1">Client</p>

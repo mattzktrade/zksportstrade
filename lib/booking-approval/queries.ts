@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server"
 import { createAdminClient } from "@/lib/supabase/admin"
 import type { AdminBookingApprovalRow, BookingApprovalRequestRow } from "@/lib/booking-approval/types"
 import { getBookingFulfillmentSupplierOptions } from "@/lib/booking-approval/fulfillment-suppliers"
+import { isMissingPaddockDirectBookingColumnError } from "@/lib/supabase/profile"
 
 function one<T>(value: T | T[] | null | undefined): T | null {
   if (value == null) return null
@@ -58,17 +59,29 @@ export async function getMyBookingApprovalRequests(): Promise<BookingApprovalReq
 export async function getPendingBookingApprovalRequestsForAdmin(): Promise<AdminBookingApprovalRow[]> {
   noStore()
   const supabase = await createClient()
-  const { data, error } = await supabase
-    .from("booking_approval_requests")
-    .select(
-      `
+  const selectWithDirect = `
+      ${REQUEST_COLUMNS},
+      packages ( name, circuit, event_date ),
+      agent:profiles!agent_profile_id ( full_name, company_name, email, paddock_direct_booking )
+    `
+  const selectWithoutDirect = `
       ${REQUEST_COLUMNS},
       packages ( name, circuit, event_date ),
       agent:profiles!agent_profile_id ( full_name, company_name, email )
-    `,
-    )
+    `
+  const first = await supabase
+    .from("booking_approval_requests")
+    .select(selectWithDirect)
     .eq("status", "pending")
     .order("created_at", { ascending: true })
+  const { data, error } =
+    first.error && isMissingPaddockDirectBookingColumnError(first.error.message)
+      ? await supabase
+          .from("booking_approval_requests")
+          .select(selectWithoutDirect)
+          .eq("status", "pending")
+          .order("created_at", { ascending: true })
+      : first
 
   if (error || !data) return []
 

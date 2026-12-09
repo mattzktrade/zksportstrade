@@ -29,3 +29,29 @@ export function packageRequiresBookingApproval(
   if (pkg.requiresBookingApproval === false) return false
   return isPaddockClubPackageName(pkg.name)
 }
+
+export type BookingApprovalAgent = {
+  role?: string | null
+  approval_status?: string | null
+  paddock_direct_booking?: boolean | null
+}
+
+/** Authorised, approved trade agents skip Paddock Club request-booking. */
+export function agentCanSkipBookingApproval(
+  profile: BookingApprovalAgent | null | undefined,
+): boolean {
+  return (
+    profile?.role === "agent" &&
+    profile.approval_status === "approved" &&
+    profile.paddock_direct_booking === true
+  )
+}
+
+/** True when this agent must use the Paddock request flow for this package. */
+export function agentMustRequestBookingApproval(
+  pkg: { name: string; requiresBookingApproval?: boolean | null },
+  profile: BookingApprovalAgent | null | undefined,
+): boolean {
+  if (!packageRequiresBookingApproval(pkg)) return false
+  return !agentCanSkipBookingApproval(profile)
+}

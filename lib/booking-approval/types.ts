@@ -39,7 +39,12 @@ export type BookingApprovalRequestRow = {
 
 export type AdminBookingApprovalRow = BookingApprovalRequestRow & {
   packages: { name: string; circuit: string; event_date: string } | null
-  agent: { full_name: string | null; company_name: string | null; email: string } | null
+  agent: {
+    full_name: string | null
+    company_name: string | null
+    email: string
+    paddock_direct_booking?: boolean | null
+  } | null
   /** Cost-layer options for choosing which supplier fulfils this booking. */
   fulfillmentSuppliers: BookingFulfillmentSupplierOption[]
 }

@@ -30,6 +30,8 @@ export type PortalProfile = {
   mobile?: string | null
   role: "agent" | "admin" | "finance" | "sales"
   approval_status: "pending" | "approved" | "rejected"
+  /** Authorised agents skip Paddock Club request-booking and checkout immediately. */
+  paddock_direct_booking?: boolean
   approval_note?: string | null
   created_at?: string
   updated_at?: string

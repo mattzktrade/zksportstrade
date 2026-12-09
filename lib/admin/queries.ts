@@ -43,6 +43,8 @@ import { officialCircuitNameForRaceId, isMissingRaceCircuitColumnError } from "@
 import { retailPriceFromTrade } from "@/lib/integrations/retail-price"
 
 const AGENT_PROFILE_COLUMNS =
+  "id, email, full_name, company_name, company_type, mobile, role, approval_status, paddock_direct_booking, created_at" as const
+const AGENT_PROFILE_COLUMNS_WITHOUT_PADDOCK_DIRECT =
   "id, email, full_name, company_name, company_type, mobile, role, approval_status, created_at" as const
 const PENDING_PROFILE_COLUMNS =
   "id, email, full_name, company_name, company_type, approval_status, created_at, approval_note" as const
@@ -279,14 +281,22 @@ export async function getPendingProfiles(): Promise<PortalProfile[]> {
 
 export async function getApprovedAgents(): Promise<PortalProfile[]> {
   const supabase = await createClient()
-  const { data, error } = await supabase
-    .from("profiles")
-    .select(AGENT_PROFILE_COLUMNS)
-    .eq("role", "agent")
-    .eq("approval_status", "approved")
-    .order("company_name", { ascending: true })
-  if (error || !data) return []
-  return data as PortalProfile[]
+  const query = (columns: string) =>
+    supabase
+      .from("profiles")
+      .select(columns)
+      .eq("role", "agent")
+      .eq("approval_status", "approved")
+      .order("company_name", { ascending: true })
+  let result = await query(AGENT_PROFILE_COLUMNS)
+  if (result.error) {
+    result = await query(AGENT_PROFILE_COLUMNS_WITHOUT_PADDOCK_DIRECT)
+  }
+  if (result.error || !result.data) return []
+  return result.data.map((row) => ({
+    ...row,
+    paddock_direct_booking: Boolean((row as PortalProfile).paddock_direct_booking),
+  })) as PortalProfile[]
 }
 
 function one<T>(value: T | T[] | null | undefined): T | null {

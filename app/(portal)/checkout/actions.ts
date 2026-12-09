@@ -5,7 +5,11 @@ import { createClient } from "@/lib/supabase/server"
 import { getPortalProfile } from "@/lib/supabase/profile"
 import { sendOrderPlacedEmail } from "@/lib/email/send-order-placed"
 import { isGuestCountAllowed, numericSellable } from "@/lib/catalog/booking-guests"
-import { packageRequiresBookingApproval } from "@/lib/catalog/paddock-club"
+import {
+  agentCanSkipBookingApproval,
+  agentMustRequestBookingApproval,
+  packageRequiresBookingApproval,
+} from "@/lib/catalog/paddock-club"
 import { enqueueOrderIntegrationsServer } from "@/lib/integrations/enqueue-server"
 import { attachDealForCommittedOrder } from "@/lib/crm/attach-portal-deal"
 import { mapBookingApprovalError, mapPlaceOrderError } from "@/lib/orders/place-order-errors"
@@ -78,6 +82,12 @@ export async function submitBookingApprovalRequest(
   }
   if (!packageRequiresBookingApproval(pkg)) {
     return { ok: false, error: "This package does not require booking approval." }
+  }
+  if (agentCanSkipBookingApproval(profile)) {
+    return {
+      ok: false,
+      error: "This package does not use the approval request flow. Please complete checkout normally.",
+    }
   }
 
   const sellable = numericSellable(pkg.availability)
@@ -229,7 +239,7 @@ export async function submitCheckoutOrder(
   if (!pkg || pkg.price === null) {
     return { ok: false, error: "This package is not available to book online." }
   }
-  if (packageRequiresBookingApproval(pkg)) {
+  if (agentMustRequestBookingApproval(pkg, profile)) {
     return {
       ok: false,
       error: "This package requires approval before booking. Please complete the Paddock Club request step.",

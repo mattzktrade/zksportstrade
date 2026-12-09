@@ -31,16 +31,18 @@ export function CheckoutClient({
   initialGuests,
   savedAddresses,
   agentAgencyLabel = null,
+  canSkipBookingApproval = false,
 }: {
   pkg: Package
   initialGuests: number
   savedAddresses: CheckoutAddressFields
   agentAgencyLabel?: string | null
+  canSkipBookingApproval?: boolean
 }) {
   const paddockDisclaimer = buildPaddockClubBookingDisclaimer(agentAgencyLabel)
   const sellable = numericSellable(pkg.availability) ?? 0
   const maxGuests = maxBookableGuestsFromSellable(sellable, pkg.totalCapacity)
-  const requiresApproval = pkg.requiresBookingApproval === true
+  const requiresApproval = pkg.requiresBookingApproval === true && !canSkipBookingApproval
   const maxStep = requiresApproval ? 4 : 3
   const canBookOnline = maxGuests > 0 && pkg.price !== null
   const stockHint = lowStockGuestHint(sellable)

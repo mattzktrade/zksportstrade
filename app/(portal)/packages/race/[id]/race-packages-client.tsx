@@ -46,10 +46,12 @@ export function RacePackagesClient({
   race,
   racePackages,
   highlightPackageId,
+  canSkipBookingApproval = false,
 }: {
   race: Race
   racePackages: Package[]
   highlightPackageId?: string
+  canSkipBookingApproval?: boolean
 }) {
   const [expandedPackage, setExpandedPackage] = useState<string | null>(null)
   const [search, setSearch] = useState("")
@@ -254,6 +256,7 @@ export function RacePackagesClient({
                         rowId={`package-${pkg.id}`}
                         isExpanded={expandedPackage === pkg.id}
                         onToggle={() => setExpandedPackage(expandedPackage === pkg.id ? null : pkg.id)}
+                        canSkipBookingApproval={canSkipBookingApproval}
                       />
                     ))}
                   </div>
@@ -272,11 +275,13 @@ function PackageRow({
   rowId,
   isExpanded,
   onToggle,
+  canSkipBookingApproval = false,
 }: {
   pkg: Package
   rowId: string
   isExpanded: boolean
   onToggle: () => void
+  canSkipBookingApproval?: boolean
 }) {
   const [selectedImageIndex, setSelectedImageIndex] = useState(0)
   const [showFullDetails, setShowFullDetails] = useState(false)
@@ -627,7 +632,7 @@ function PackageRow({
                           </div>
                         )}
 
-                        {pkg.requiresBookingApproval ? (
+                        {pkg.requiresBookingApproval && !canSkipBookingApproval ? (
                           <p className="rounded-lg bg-amber-500/10 px-3 py-1.5 text-center text-[10px] font-medium text-amber-800 dark:text-amber-200">
                             Approval required before confirmation.
                           </p>
@@ -637,7 +642,9 @@ function PackageRow({
                           className="mt-auto w-full inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-colors text-xs sm:text-sm xl:mb-1.5"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          {pkg.requiresBookingApproval ? "Request approval" : "Proceed to Checkout"}
+                          {pkg.requiresBookingApproval && !canSkipBookingApproval
+                            ? "Request approval"
+                            : "Proceed to Checkout"}
                           <ArrowRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                         </Link>
                       </>

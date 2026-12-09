@@ -726,6 +726,71 @@ export async function setProfileApproval(
   return { ok: true }
 }
 
+export async function setAgentPaddockDirectBooking(
+  profileId: string,
+  paddockDirectBooking: boolean,
+): Promise<ActionResult> {
+  try {
+    const gate = await requireAdminAction()
+    if (!gate.ok) return gate
+    if (!UUID_RE.test(profileId)) return { ok: false, message: "Invalid agent." }
+
+    const { supabase } = gate
+    const { data: agent, error: lookupError } = await supabase
+      .from("profiles")
+      .select("id, role, approval_status, company_name, full_name")
+      .eq("id", profileId)
+      .maybeSingle()
+    if (lookupError) return { ok: false, message: lookupError.message }
+    if (!agent) return { ok: false, message: "Agent account was not found." }
+    if (agent.role !== "agent" || agent.approval_status !== "approved") {
+      return { ok: false, message: "Only approved trade agents can be promoted or moved back to Standard." }
+    }
+
+    const { error } = await supabase
+      .from("profiles")
+      .update({
+        paddock_direct_booking: paddockDirectBooking,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", profileId)
+      .eq("role", "agent")
+    if (error) {
+      const blob = `${error.message} ${error.code ?? ""} ${error.details ?? ""} ${error.hint ?? ""}`
+      if (/paddock_direct_booking/i.test(blob)) {
+        return {
+          ok: false,
+          message:
+            "The Authorised agent column is not on the database yet. Apply supabase/migrations/20261209140000_agent_paddock_direct_booking.sql in the Supabase SQL editor.",
+        }
+      }
+      return { ok: false, message: error.message }
+    }
+
+    revalidatePath("/admin/agents")
+    revalidatePath("/admin/booking-requests")
+    revalidatePath("/packages")
+
+    const label = String(agent.company_name || agent.full_name || "This agent").trim()
+    return {
+      ok: true,
+      message: paddockDirectBooking
+        ? `${label} is now Authorised and can book Paddock Club immediately.`
+        : `${label} is now Standard and must request Paddock Club bookings.`,
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not update agent level."
+    if (/paddock_direct_booking/i.test(message)) {
+      return {
+        ok: false,
+        message:
+          "The Authorised agent column is not on the database yet. Apply supabase/migrations/20261209140000_agent_paddock_direct_booking.sql in the Supabase SQL editor.",
+      }
+    }
+    return { ok: false, message }
+  }
+}
+
 export async function updatePackageFields(input: {
   packageId: string
   race_id: string

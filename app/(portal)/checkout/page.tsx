@@ -1,5 +1,6 @@
 import Link from "next/link"
 import dynamic from "next/dynamic"
+import { agentCanSkipBookingApproval } from "@/lib/catalog/paddock-club"
 import { getPackageById } from "@/lib/catalog/queries"
 import { getPortalProfile } from "@/lib/supabase/profile"
 import { checkoutDefaultsFromProfile, emptyCheckoutAddressFields } from "@/lib/types/checkout-addresses"
@@ -54,6 +55,7 @@ export default async function CheckoutPage({
       initialGuests={initialGuests}
       savedAddresses={savedAddresses}
       agentAgencyLabel={agentAgencyLabel}
+      canSkipBookingApproval={agentCanSkipBookingApproval(profile)}
     />
   )
 }
