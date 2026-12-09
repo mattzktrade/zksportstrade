@@ -332,3 +332,29 @@ input[type="search"]::-webkit-search-decoration {
     line-height: 1.25 !important;
   }
 }
+
+/* Quiet CRM snowfall: transform-only, sidebar overlay, paused when reduced-motion.
+   translateY % is the flake's own size, so fall distance is in dvh (sidebar is h-dvh). */
+@keyframes zk-snow-fall {
+  from {
+    transform: translate3d(0, -24px, 0);
+  }
+  to {
+    transform: translate3d(var(--zk-snow-drift, 12px), 105dvh, 0);
+  }
+}
+
+.zk-snow {
+  contain: layout paint;
+}
+
+.zk-snow-flake {
+  animation: zk-snow-fall var(--zk-snow-duration, 16s) linear var(--zk-snow-delay, 0s) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zk-snow-flake {
+    animation: none;
+    display: none;
+  }
+}

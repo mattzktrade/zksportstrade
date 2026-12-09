@@ -38,12 +38,14 @@ import {
   ListTodo,
   KeyRound,
   Map as MapIcon,
+  Snowflake,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useEffect, useRef, useState } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { LOGO_WHITE } from "@/lib/branding"
 import { AdminJumpSearch, type AdminJumpItem } from "@/components/admin/admin-jump-search"
+import { CrmFestiveHat, CrmFestiveSnow, useCrmFestive } from "@/components/admin/crm-festive"
 import { escapeCloseProps } from "@/lib/browser/laptop-qol"
 
 type NavItem = {
@@ -226,11 +228,13 @@ function ProfileMenu({
   profileName,
   profileEmail,
   showRoadmap,
+  festive,
   onSignOut,
 }: {
   profileName: string
   profileEmail?: string
   showRoadmap: boolean
+  festive: ReturnType<typeof useCrmFestive>
   onSignOut: () => void
 }) {
   const pathname = usePathname()
@@ -302,6 +306,17 @@ function ProfileMenu({
               {item.label}
             </NavLink>
           ))}
+          {festive.inWindow ? (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => festive.toggle()}
+              className="flex w-full items-center gap-2.5 px-3 py-2 text-[12px] text-slate-700 hover:bg-slate-50"
+            >
+              <Snowflake className="h-3.5 w-3.5 text-slate-400" />
+              {festive.active ? "Turn off festive mode" : "Turn on festive mode"}
+            </button>
+          ) : null}
           <button
             type="button"
             role="menuitem"
@@ -336,6 +351,7 @@ export function AdminLayout({
   const pendingPath = usePendingAdminPath()
   const navPath = pendingPath ?? pathname
   const router = useRouter()
+  const festive = useCrmFestive()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     Inventory: pathname.startsWith("/admin/catalog") ||
@@ -383,21 +399,25 @@ export function AdminLayout({
 
       <aside
         className={cn(
-          "fixed top-0 left-0 z-50 h-dvh overscroll-contain bg-[#070707] text-slate-100 border-r border-white/10 flex flex-col transition-transform duration-300 lg:translate-x-0 w-[min(224px,86vw)] lg:w-[224px] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]",
+          "fixed top-0 left-0 z-50 h-dvh overflow-hidden overscroll-contain bg-[#070707] text-slate-100 border-r border-white/10 flex flex-col transition-transform duration-300 lg:translate-x-0 w-[min(224px,86vw)] lg:w-[224px] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]",
           sidebarOpen ? "translate-x-0" : "-translate-x-full",
         )}
       >
-        <div className="flex h-16 items-center justify-between gap-2 border-b border-white/10 px-4">
+        <CrmFestiveSnow active={festive.active} />
+        <div className="relative z-[2] flex h-16 items-center justify-between gap-2 border-b border-white/10 px-4">
           <NavLink href="/admin" className="block min-w-0">
-            <Image
-              src={LOGO_WHITE.src}
-              alt="ZK Sports & Entertainment"
-              width={LOGO_WHITE.width}
-              height={LOGO_WHITE.height}
-              className="h-11 w-auto max-w-full"
-              sizes="192px"
-              priority
-            />
+            <span className="relative inline-block max-w-full">
+              <Image
+                src={LOGO_WHITE.src}
+                alt="ZK Sports & Entertainment"
+                width={LOGO_WHITE.width}
+                height={LOGO_WHITE.height}
+                className="h-11 w-auto max-w-full"
+                sizes="192px"
+                priority
+              />
+              <CrmFestiveHat active={festive.active} />
+            </span>
           </NavLink>
           <button
             type="button"
@@ -409,7 +429,7 @@ export function AdminLayout({
           </button>
         </div>
 
-        <nav className="no-scrollbar flex-1 overflow-y-auto overscroll-contain p-2.5 space-y-1">
+        <nav className="relative z-[2] no-scrollbar flex-1 overflow-y-auto overscroll-contain p-2.5 space-y-1">
           {visibleNavigation.map((item) => {
             const isActive = item.href ? itemIsActive(navPath, item.href) : false
             const childActive = item.children?.some((child) => itemIsActive(navPath, child.href)) ?? false
@@ -496,7 +516,7 @@ export function AdminLayout({
           })}
         </nav>
 
-        <div className="p-3 border-t border-white/10 space-y-1">
+        <div className="relative z-[2] p-3 border-t border-white/10 space-y-1">
           <NavLink
             href="/"
             className="flex items-center gap-2 px-3 py-2 rounded-md text-xs text-slate-400 hover:text-white hover:bg-white/5"
@@ -534,6 +554,7 @@ export function AdminLayout({
               profileName={profileName}
               profileEmail={profileEmail}
               showRoadmap={showRoadmap}
+              festive={festive}
               onSignOut={() => void handleSignOut()}
             />
           </div>
