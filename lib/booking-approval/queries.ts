@@ -86,7 +86,7 @@ export async function getPendingBookingApprovalRequestsForAdmin(): Promise<Admin
   if (error || !data) return []
 
   const admin = createAdminClient() ?? supabase
-  const rows = data as Array<
+  const rows = data as unknown as Array<
     BookingApprovalRequestRow & {
       packages?: AdminBookingApprovalRow["packages"] | AdminBookingApprovalRow["packages"][]
       agent?: AdminBookingApprovalRow["agent"] | AdminBookingApprovalRow["agent"][]
