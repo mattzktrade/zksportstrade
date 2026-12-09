@@ -32,6 +32,7 @@ import {
   isEnquiryPipelineStage,
   isEnquirySelectableStage,
   isEnquirySkipaheadStage,
+  isExpiredEnquiry,
   isOpenEnquiry,
   nextEnquiryCrmStage,
   resolvedEnquiryTemperature,
@@ -257,6 +258,9 @@ test("advance skips sourcing when stock is already owned", () => {
     isOpenEnquiry({ stage: "draft", enquiry_stage: "not_interested" }),
     false,
   )
+  assert.equal(isExpiredEnquiry({ stage: "proposal", enquiry_stage: "expired" }), true)
+  assert.equal(isExpiredEnquiry({ stage: "draft", enquiry_stage: "new" }), false)
+  assert.equal(isExpiredEnquiry({ stage: "draft", enquiry_stage: "not_interested" }), false)
   assert.equal(isOpenEnquiry({ stage: "proposal", enquiry_stage: "expired" }), false)
   assert.equal(
     nextEnquiryCrmStage({ stage: "draft", enquiry_stage: "expired", lines: [] }),
@@ -391,6 +395,9 @@ test("sales nav and deals list keep enquiries off the later pipeline", () => {
   assert.match(enquiriesClient, /BookingFormPanel/)
   assert.match(enquiriesClient, /onMovedToDeals/)
   assert.match(enquiriesClient, /kpiFilter === "attention"/)
+  assert.match(enquiriesClient, /liveScoped/)
+  assert.match(enquiriesClient, /isExpiredEnquiry/)
+  assert.match(enquiriesClient, /!stageTab \|\| stageTab === "all"\) return liveScoped/)
   assert.match(enquiriesClient, /No owner, or the next step is overdue/)
   assert.match(enquiriesClient, /EnquirySelectableStageSelect/)
   assert.match(enquiriesClient, /skip the booking form/)

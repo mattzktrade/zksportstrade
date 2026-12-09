@@ -83,6 +83,7 @@ import {
   enquiryTemperatureLabel,
   enquiryTemperatureTone,
   isEnquiryCrmStage,
+  isExpiredEnquiry,
   isOpenEnquiry,
   relativeActivityTime,
   suggestedEnquiryAction,
@@ -450,6 +451,8 @@ export function EnquiriesClient({
     })
   }, [deals, eventFilter, ownerFilter, query, sourceFilter, temperatureFilter])
 
+  const liveScoped = useMemo(() => scoped.filter((deal) => !isExpiredEnquiry(deal)), [scoped])
+
   const filtered = useMemo(() => {
     if (kpiFilter === "attention") return scoped.filter(enquiryNeedsAttention)
     if (kpiFilter === "open") return scoped.filter(isOpenEnquiry)
@@ -458,9 +461,9 @@ export function EnquiriesClient({
         .filter((deal) => enquiryNeedsCall(deal, callsByDeal[deal.id]))
         .sort((a, b) => enquiryCallDueAt(a, callsByDeal[a.id]) - enquiryCallDueAt(b, callsByDeal[b.id]))
     }
-    if (!stageTab || stageTab === "all") return scoped
+    if (!stageTab || stageTab === "all") return liveScoped
     return scoped.filter((deal) => enquiryCrmStageFromDeal(deal) === stageTab)
-  }, [scoped, stageTab, kpiFilter, callsByDeal])
+  }, [scoped, liveScoped, stageTab, kpiFilter, callsByDeal])
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / ENQUIRY_PAGE_SIZE))
   const currentPage = Math.min(page, pageCount)
@@ -537,8 +540,8 @@ export function EnquiriesClient({
 
   const openEnquiries = scoped.filter(isOpenEnquiry)
   const newCount = scoped.filter((deal) => enquiryCrmStageFromDeal(deal) === "new").length
-  const warmCount = scoped.filter((deal) => enquiryTemperatureFromDeal(deal) === "warm").length
-  const coldCount = scoped.filter((deal) => enquiryTemperatureFromDeal(deal) === "cold").length
+  const warmCount = liveScoped.filter((deal) => enquiryTemperatureFromDeal(deal) === "warm").length
+  const coldCount = liveScoped.filter((deal) => enquiryTemperatureFromDeal(deal) === "cold").length
   const attentionCount = scoped.filter(enquiryNeedsAttention).length
   const callListCount = scoped.filter((deal) => enquiryNeedsCall(deal, callsByDeal[deal.id])).length
 
@@ -859,7 +862,7 @@ export function EnquiriesClient({
             const active = !kpiFilter && ((tab.id === "all" && !stageTab) || stageTab === tab.id)
             const count =
               tab.id === "all"
-                ? scoped.length
+                ? liveScoped.length
                 : scoped.filter((deal) => enquiryCrmStageFromDeal(deal) === tab.id).length
             return (
               <button

@@ -274,6 +274,13 @@ export function enquiryDealStage(
   }
 }
 
+export function isExpiredEnquiry(deal: {
+  stage: DealStage | string
+  enquiry_stage?: string | null
+}): boolean {
+  return enquiryCrmStageFromDeal(deal) === "expired"
+}
+
 export function isOpenEnquiry(deal: {
   stage: DealStage | string
   enquiry_stage?: string | null
