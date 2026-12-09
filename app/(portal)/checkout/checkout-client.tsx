@@ -285,8 +285,28 @@ export function CheckoutClient({
           <h1 className="text-xl sm:text-2xl font-bold text-foreground">
             {requiresApproval ? "Request Paddock Club booking" : "Complete your booking"}
           </h1>
+          <div className="lg:hidden mt-3 rounded-xl border border-border bg-muted/50 px-3.5 py-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-base font-bold text-foreground leading-snug">{pkg.name}</p>
+                <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
+                  {pkg.location.trim()}, {pkg.country.trim()}
+                  <span className="mx-1.5">·</span>
+                  {pkg.dateRange}
+                  <span className="mx-1.5">·</span>
+                  {formData.guests} {formData.guests === 1 ? "guest" : "guests"}
+                </p>
+              </div>
+              <p className="shrink-0 text-base font-bold text-primary tabular-nums">${totalPrice.toLocaleString()}</p>
+            </div>
+            {requiresApproval ? (
+              <p className="mt-2.5 pt-2.5 border-t border-border text-xs text-muted-foreground leading-snug">
+                No charge or hold until ZK approves.
+              </p>
+            ) : null}
+          </div>
           {requiresApproval ? (
-            <p className="text-xs sm:text-sm text-muted-foreground mt-2 max-w-2xl leading-relaxed">
+            <p className="hidden lg:block text-sm text-muted-foreground mt-2 max-w-2xl leading-relaxed">
               Paddock Club packages require ZK approval before a booking is confirmed. Complete the steps below to submit
               your request — you will not be charged and inventory is not reserved until we approve.
             </p>
@@ -833,7 +853,7 @@ export function CheckoutClient({
             )}
           </div>
 
-          <div className="lg:col-span-1">
+          <div className="hidden lg:block lg:col-span-1">
             <div className="lg:sticky lg:top-24 bg-card rounded-2xl border border-border overflow-hidden">
               <div className="relative aspect-video">
                 <CatalogImage
