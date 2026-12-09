@@ -5,9 +5,9 @@ import { ChevronDown, Search, MessageCircle, Mail } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { pageSearchProps } from "@/lib/browser/laptop-qol"
 
-const WHATSAPP_NUMBER = "+44 7426 610346"
-const WHATSAPP_LINK = "https://wa.me/447426610346"
-const SUPPORT_EMAIL = "matt@zk-sports.com"
+const WHATSAPP_NUMBER = "+44 7946 126113"
+const WHATSAPP_LINK = "https://wa.me/447946126113"
+const SUPPORT_EMAIL = "samantha@zk-sports.com"
 
 const faqs = [
   {

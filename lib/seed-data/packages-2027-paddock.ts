@@ -30,7 +30,7 @@ export function packages2027PaddockEnquire(races2027: Race[]): Package[] {
       duration: "3_day",
       includes: PADDOCK_INCLUDES,
       featured: false,
-      isHidden: true,
+      isHidden: false,
       raceId: race.id,
     }
   })

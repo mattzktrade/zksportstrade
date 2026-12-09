@@ -1,11 +1,10 @@
 import type { Package, Race } from "@/lib/types/catalog"
 import { bookableEventDateFrom } from "@/lib/catalog/bookable-events"
 import { isFormula1CatalogEvent } from "@/lib/catalog/event-categories"
-import { seasonFromRaceId } from "@/lib/catalog/season-rollover"
-import { pickFeaturedPackages, FEATURED_PACKAGE_IDS } from "@/lib/catalog/featured-packages"
+import { pickFeaturedPackages } from "@/lib/catalog/featured-packages"
 import {
   buildPortalSeasonSlices,
-  DEFAULT_PORTAL_SEASON,
+  resolveDefaultSeasonYear,
   type PortalCatalog,
 } from "@/lib/catalog/portal-catalog"
 import { INVENTORY_COLUMNS, PACKAGE_COLUMNS, PORTAL_HOME_PACKAGE_COLUMNS, RACE_COLUMNS } from "@/lib/catalog/columns"
@@ -93,9 +92,7 @@ async function fetchInventoryForPackages(
   return (data ?? []) as DbInventory[]
 }
 
-function packageVisibleInPortal(dbPkg: DbPackage, raceSeason: number | null, bookableFrom: string): boolean {
-  const season = raceSeason ?? seasonFromRaceId(dbPkg.race_id)
-  if (season === 2027) return true
+function packageVisibleInPortal(dbPkg: DbPackage, bookableFrom: string): boolean {
   return dbPkg.event_date >= bookableFrom
 }
 
@@ -161,30 +158,14 @@ async function fetchCatalogBuilt(
   return { races: built.races, packages, packageMeta }
 }
 
+/** Home race grid: all portal-visible F1 packages. Stock is attached only to featured highlights. */
 async function fetchHomeCatalog(
   supabase: Awaited<ReturnType<typeof createClient>>,
 ): Promise<{ races: Race[]; packages: Package[]; packageMeta: PackageMeta[] } | null> {
-  const featuredOr = `featured.eq.true,id.in.(${FEATURED_PACKAGE_IDS.join(",")})`
-  const [racesRes, packagesRes] = await Promise.all([
-    supabase.from("races").select(RACE_COLUMNS).order("event_date"),
-    supabase.from("packages").select(PORTAL_HOME_PACKAGE_COLUMNS).or(featuredOr),
-  ])
-  if (racesRes.error || packagesRes.error) {
-    console.warn("[portal] home catalog query failed:", racesRes.error?.message ?? packagesRes.error?.message)
-    return null
-  }
-  if (!racesRes.data || !packagesRes.data) return null
-
-  const visiblePackageRows = asRows<DbPackage>(packagesRes.data).filter(isPortalVisiblePackage)
-  const portalRaces = asRows<DbRace>(racesRes.data).filter((row) => isFormula1CatalogEvent(row.category))
-  const built = buildCatalog(portalRaces, visiblePackageRows, [])
-  const packageMeta = visiblePackageRows.map((p) => ({
-    id: p.id,
-    inventory_group_id: p.inventory_group_id,
-    duration: p.duration,
-    shell_parent_package_id: p.shell_parent_package_id,
-  }))
-  return { races: built.races, packages: built.packages, packageMeta }
+  return fetchCatalogBuilt(supabase, {
+    includeInventory: false,
+    packageColumns: PORTAL_HOME_PACKAGE_COLUMNS,
+  })
 }
 
 async function resolveAgentId(explicit?: string | null): Promise<string | null> {
@@ -247,7 +228,7 @@ export async function getPortalCatalog(
         ...slice,
         packages: pickFeaturedPackages(slice.packages).map((pkg) => byId.get(pkg.id) ?? pkg),
       })),
-      defaultSeasonYear: DEFAULT_PORTAL_SEASON,
+      defaultSeasonYear: resolveDefaultSeasonYear(seasons),
     }
   }
 
@@ -258,16 +239,18 @@ export async function getPortalCatalog(
   if (!base) return null
 
   if (sellable === "none") {
+    const seasons = buildPortalSeasonSlices(base.races, base.packages)
     return {
-      seasons: buildPortalSeasonSlices(base.races, base.packages),
-      defaultSeasonYear: DEFAULT_PORTAL_SEASON,
+      seasons,
+      defaultSeasonYear: resolveDefaultSeasonYear(seasons),
     }
   }
 
   const packages = await attachPortalSellable(supabase, base.packages, base.packageMeta, agentProfileId)
+  const seasons = buildPortalSeasonSlices(base.races, packages)
   return {
-    seasons: buildPortalSeasonSlices(base.races, packages),
-    defaultSeasonYear: DEFAULT_PORTAL_SEASON,
+    seasons,
+    defaultSeasonYear: resolveDefaultSeasonYear(seasons),
   }
 }
 
@@ -296,8 +279,7 @@ export async function getRaceCatalog(
   const dbRace = raceRow as DbRace
   if (!isFormula1CatalogEvent(dbRace.category)) return null
   const bookableFrom = bookableEventDateFrom()
-  const season = dbRace.season ?? seasonFromRaceId(dbRace.id)
-  if (season === 2026 && dbRace.event_date < bookableFrom) return null
+  if (dbRace.event_date < bookableFrom) return null
 
   if (pkgError || !packageRows) return null
 
@@ -357,8 +339,7 @@ export async function getPackageById(
     .eq("id", dbPkg.race_id)
     .maybeSingle()
   if (!raceRow) return null
-  const raceSeason = (raceRow as DbRace).season ?? seasonFromRaceId(dbPkg.race_id)
-  if (!packageVisibleInPortal(dbPkg, raceSeason, bookableFrom)) return null
+  if (!packageVisibleInPortal(dbPkg, bookableFrom)) return null
 
   const { data: inv } = await supabase.from("package_inventory").select(INVENTORY_COLUMNS).eq("package_id", id).maybeSingle()
   let pkg = mapPackageRow(dbPkg, inv as DbInventory | undefined)

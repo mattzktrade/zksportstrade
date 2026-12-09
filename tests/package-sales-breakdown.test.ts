@@ -353,6 +353,8 @@ test("portal home computes sellable for featured packages only", () => {
   assert.match(queries, /sellable === "none"/)
   assert.match(queries, /fetchHomeCatalog/)
   assert.match(queries, /PORTAL_HOME_PACKAGE_COLUMNS/)
+  assert.match(queries, /includeInventory: false/)
+  assert.doesNotMatch(queries, /featured\.eq\.true/)
   assert.match(home, /sellable: "featured"/)
   assert.match(home, /DashboardHero/)
   assert.match(packages, /sellable: "none"/)

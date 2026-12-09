@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { buildPortalSeasonSlices } from "../lib/catalog/portal-catalog"
+import { buildPortalSeasonSlices, DEFAULT_PORTAL_SEASON, resolveDefaultSeasonYear } from "../lib/catalog/portal-catalog"
 import type { Package, Race } from "../lib/types/catalog"
 
 function race(id: string, extra?: Partial<Race>): Race {
@@ -65,5 +65,30 @@ describe("portal catalog seasons", () => {
       season2027?.races.map((row) => row.id),
       ["abu-dhabi-2027"],
     )
+    assert.equal(season2027?.datesNote, undefined)
+  })
+
+  it("hides past 2026 races and defaults the live season to 2027", () => {
+    const slices = buildPortalSeasonSlices(
+      [
+        race("abudhabi-2026", { name: "Abu Dhabi Grand Prix", date: "2026-12-06", season: 2026 }),
+        race("bahrain-2027", { name: "Bahrain Grand Prix", date: "2027-03-14", season: 2027 }),
+      ],
+      [
+        pkg("abudhabi-paddock-2026", "abudhabi-2026"),
+        pkg("bahrain-paddock-2027", "bahrain-2027"),
+      ],
+      "2026-12-09",
+    )
+    assert.equal(
+      slices.some((slice) => slice.year === 2026),
+      false,
+    )
+    assert.deepEqual(
+      slices.find((slice) => slice.year === 2027)?.races.map((row) => row.id),
+      ["bahrain-2027"],
+    )
+    assert.equal(DEFAULT_PORTAL_SEASON, 2027)
+    assert.equal(resolveDefaultSeasonYear(slices), 2027)
   })
 })

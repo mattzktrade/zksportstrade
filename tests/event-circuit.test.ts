@@ -92,6 +92,7 @@ test("seeded 2026 races and rolled-forward 2027 products use the track name", ()
 
   const packages = packages2027PaddockEnquire(next)
   assert.equal(packages.find((pkg) => pkg.raceId === "australia-2027")?.circuit, "Albert Park Circuit")
+  assert.equal(packages.every((pkg) => pkg.isHidden !== true), true)
 })
 
 test("new package and event forms no longer treat the GP title as the circuit", () => {
