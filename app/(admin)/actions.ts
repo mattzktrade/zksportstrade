@@ -5413,6 +5413,7 @@ export async function updateEnquiryPipeline(input: {
     return { ok: false, message: "Selected enquiry stage is not valid." }
   }
   const enquiryStage = activeEnquiryStage(input.enquiryStage)
+  const closedEnquiry = enquiryStage === "expired" || enquiryStage === "not_interested"
   const enquiryTemperature = input.enquiryTemperature?.trim() || null
   if (enquiryTemperature && !isEnquiryTemperature(enquiryTemperature)) {
     return { ok: false, message: "Warm/cold is not valid." }
@@ -5438,8 +5439,8 @@ export async function updateEnquiryPipeline(input: {
     p_enquiry_stage: enquiryStage,
     p_enquiry_temperature: enquiryTemperature,
     p_owner_profile_id: ownerProfileId,
-    p_next_action: input.nextAction?.trim() || null,
-    p_next_action_due_at: nextActionDueAt,
+    p_next_action: closedEnquiry ? "No further action" : input.nextAction?.trim() || null,
+    p_next_action_due_at: closedEnquiry ? null : nextActionDueAt,
   })
   if (error) {
     const message = error.message.toLowerCase()
@@ -5492,6 +5493,7 @@ export async function updateEnquiryPipelineBulk(input: {
   }
 
   const enquiryStage = activeEnquiryStage(input.enquiryStage)
+  const closedEnquiry = enquiryStage === "expired" || enquiryStage === "not_interested"
   const nextAction = suggestedEnquiryAction(enquiryStage)
   const sourcingSnapshots = await loadSourcingEnquirySnapshots(gate.supabase, dealIds)
   const releasedPackageIds =
@@ -5518,7 +5520,7 @@ export async function updateEnquiryPipelineBulk(input: {
           : "warm",
       p_owner_profile_id: deal.owner_profile_id,
       p_next_action: nextAction,
-      p_next_action_due_at: deal.next_action_due_at,
+      p_next_action_due_at: closedEnquiry ? null : deal.next_action_due_at,
     })
     if (error) {
       if (!firstError) {

@@ -69,6 +69,22 @@ describe("marketing campaign report", () => {
     assert.equal(counts.callsDueNow, 1)
   })
 
+  it("does not count calls due on a lead whose event has taken place", () => {
+    const counts = countCampaignLeads(
+      [
+        lead({
+          id: "past",
+          eventDate: "2026-10-25",
+          calls: call("past", "no_answer", "2026-10-27T11:00:00.000Z"),
+          next_action_due_at: "2026-10-28T08:00:00.000Z",
+        }),
+      ],
+      now,
+    )
+    assert.equal(counts.leads, 1)
+    assert.equal(counts.callsDueNow, 0)
+  })
+
   it("keeps each event separate and puts unmatched leads last", () => {
     const races = new Map([
       ["abu", { name: "2026 Abu Dhabi Grand Prix", eventDate: "2026-12-06" }],

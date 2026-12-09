@@ -1,7 +1,11 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
-import { enquiryShouldAutoExpire } from "../lib/crm/enquiry-expiry"
+import {
+  effectiveEnquiryCrmStage,
+  enquiryDueForExpiry,
+  enquiryShouldAutoExpire,
+} from "../lib/crm/enquiry-expiry"
 
 const past = { eventDate: "2026-09-01" }
 const future = { eventDate: "2026-11-01" }
@@ -75,6 +79,15 @@ test("enquiries without a dated event, and closed ones, are left alone", () => {
   assert.equal(
     enquiryShouldAutoExpire({
       stage: "draft",
+      enquiryStage: "new",
+      events: [past, { eventDate: null }],
+      today,
+    }),
+    true,
+  )
+  assert.equal(
+    enquiryShouldAutoExpire({
+      stage: "draft",
       enquiryStage: "not_interested",
       events: [past],
       today,
@@ -112,4 +125,43 @@ test("expiry migration covers every linked event and keeps later deals", () => {
   assert.match(sql, /Europe\/London/)
   assert.match(sql, /when v_deal\.enquiry_stage = 'expired' then 'expired'/)
   assert.match(sql, /d\.stage in \('draft', 'sourcing', 'proposal'\)/)
+})
+
+test("past-event enquiries read as Expired and leave the task lists", () => {
+  assert.equal(
+    effectiveEnquiryCrmStage(
+      { stage: "draft", enquiry_stage: "new", events: [past] },
+      today,
+    ),
+    "expired",
+  )
+  assert.equal(
+    effectiveEnquiryCrmStage(
+      { stage: "proposal", enquiry_stage: "follow_up", events: [future] },
+      today,
+    ),
+    "follow_up",
+  )
+  assert.equal(
+    enquiryDueForExpiry(
+      { stage: "draft", enquiry_stage: "new", events: [{ eventDate: "2026-12-06" }] },
+      new Date("2026-12-09T10:00:00.000Z"),
+    ),
+    true,
+  )
+
+  const followUp = readFileSync("lib/admin/follow-up-summary.ts", "utf8")
+  assert.match(followUp, /enquiryDueForExpiry/)
+  assert.match(followUp, /enquiryNeedsCall\(shape, summary, now\)/)
+  const digest = readFileSync("lib/crm/sales-digest.ts", "utf8")
+  assert.match(digest, /enquiryDueForExpiry/)
+  const deals = readFileSync("lib/crm/deals.ts", "utf8")
+  assert.match(deals, /effectiveEnquiryCrmStage/)
+  const sql = readFileSync("supabase/migrations/20261209100000_expire_enquiries_clear_tasks.sql", "utf8")
+  assert.match(sql, /next_action_due_at = null/)
+  assert.match(sql, /bool_and\(events\.event_date is null or events\.event_date < v_today\)/)
+  assert.match(sql, /p_enquiry_stage in \('expired', 'not_interested'\)/)
+  const actions = readFileSync("app/(admin)/actions.ts", "utf8")
+  assert.match(actions, /closedEnquiry \? null : nextActionDueAt/)
+  assert.match(actions, /closedEnquiry \? null : deal\.next_action_due_at/)
 })

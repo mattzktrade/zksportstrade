@@ -4,10 +4,8 @@ import { createClient } from "@/lib/supabase/server"
 import { ADMIN_READ_TTL_MS, rememberTtl } from "@/lib/server/ttl-cache"
 import type { CrmAccountOption, DealEventOption, DealListRow, DealPackageOption, PackageDealSaleRow } from "@/lib/crm/deal-types"
 import { canonicalDealSource, canonicalDealStage, dealStageCountsAsSold } from "@/lib/crm/deal-types"
-import {
-  enquiryCrmStageFromDeal,
-  enquiryTemperatureFromDeal,
-} from "@/lib/crm/deal-pipeline"
+import { enquiryTemperatureFromDeal } from "@/lib/crm/deal-pipeline"
+import { effectiveEnquiryCrmStage, enquiryExpiryToday } from "@/lib/crm/enquiry-expiry"
 import { eventSeasonLabel } from "@/lib/catalog/event-label"
 import { shouldLoadDealOrderFinance } from "@/lib/crm/deal-finance"
 import { invoiceFxRateFor, parseDealInvoiceCurrency } from "@/lib/crm/deal-invoice-currency"
@@ -621,10 +619,11 @@ async function loadDealListRows(options: {
       reference: row.reference,
       stage: canonicalDealStage(row.stage),
       source: row.source ?? "",
-      enquiry_stage: enquiryCrmStageFromDeal({
+      enquiry_stage: effectiveEnquiryCrmStage({
         stage: row.stage,
         enquiry_stage: typeof row.enquiry_stage === "string" ? row.enquiry_stage : null,
-      }),
+        events: lineEvents,
+      }, enquiryExpiryToday()),
       enquiry_temperature: enquiryTemperatureFromDeal({
         source: row.source,
         enquiry_temperature:

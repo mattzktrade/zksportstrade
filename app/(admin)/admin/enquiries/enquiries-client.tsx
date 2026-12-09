@@ -626,7 +626,8 @@ export function EnquiriesClient({
           enquiryTemperature: enquiryTemperatureFromDeal(selected),
           ownerProfileId: selected.owner_profile_id,
           nextAction: suggestedSelectableStageAction(stage),
-          nextActionDueAt: selected.next_action_due_at,
+          nextActionDueAt:
+            stage === "expired" || stage === "not_interested" ? null : selected.next_action_due_at,
         })
         if (!result.ok) {
           toast.error(result.message)

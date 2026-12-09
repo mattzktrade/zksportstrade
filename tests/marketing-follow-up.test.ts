@@ -207,4 +207,9 @@ describe("marketing leads", () => {
     const src = readFileSync("lib/integrations/run-integration-cron.ts", "utf8")
     assert.match(src, /processDecidingFollowUps\(\)/)
   })
+
+  it("skips follow-ups whose event has already taken place", () => {
+    const src = readFileSync("lib/integrations/marketing-leads/follow-up-process.ts", "utf8")
+    assert.match(src, /enquiryDueForExpiry/)
+  })
 })

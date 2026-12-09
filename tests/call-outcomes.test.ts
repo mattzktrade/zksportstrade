@@ -165,6 +165,15 @@ describe("call list", () => {
     assert.equal(enquiryNeedsCall(lead, spoke), false)
   })
 
+  it("drops leads whose event has already taken place", () => {
+    const past = {
+      ...lead,
+      events: [{ eventDate: "2026-12-06" }],
+    }
+    assert.equal(enquiryNeedsCall(past, undefined, new Date("2026-12-09T10:00:00.000Z")), false)
+    assert.equal(enquiryNeedsCall(past, undefined, new Date("2026-12-06T10:00:00.000Z")), true)
+  })
+
   it("drops leads from the call list after five unanswered calls", () => {
     const five = summarizeCallAttempts(
       [1, 2, 3, 4, 5].map((n) => attempt(n, "no_answer", `2026-10-2${n}T06:00:00.000Z`)),

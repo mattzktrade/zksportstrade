@@ -1,4 +1,5 @@
 import { CALL_OUTCOME_LABELS, enquiryCallDueAt, enquiryNeedsCall, type EnquiryCallSummary } from "@/lib/crm/call-outcomes"
+import { enquiryDueForExpiry, eventsFromRaceDate } from "@/lib/crm/enquiry-expiry"
 import { DEFAULT_LEAD_TIMEZONE, localDayAt, zonedParts } from "@/lib/crm/lead-timezone"
 
 /** Digest goes out once a day from this hour, Dubai time. */
@@ -17,6 +18,7 @@ export type DigestDeal = {
   name: string
   phone: string | null
   interest: string
+  eventDate?: string | null
 }
 
 export type DigestItem = {
@@ -79,6 +81,18 @@ export function buildSalesDigest(input: {
     const mine = Boolean(input.ownerProfileId && deal.owner_profile_id === input.ownerProfileId)
     const unclaimed = !deal.owner_profile_id
     if (!mine && !(unclaimed && input.includeUnclaimed)) continue
+    if (
+      enquiryDueForExpiry(
+        {
+          stage: deal.stage,
+          enquiry_stage: deal.enquiry_stage,
+          events: eventsFromRaceDate(deal.eventDate),
+        },
+        input.now,
+      )
+    ) {
+      continue
+    }
     const summary = input.calls[deal.id]
     const due = deal.next_action_due_at ? Date.parse(deal.next_action_due_at) : Number.NaN
 

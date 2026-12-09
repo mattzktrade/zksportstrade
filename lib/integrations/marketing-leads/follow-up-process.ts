@@ -2,6 +2,7 @@ import { createAdminClient } from "@/lib/supabase/admin"
 import { listCallAttemptsForDeals } from "@/lib/crm/call-attempts-store"
 import { CALL_OUTCOME_LABELS, type EnquiryCallAttempt } from "@/lib/crm/call-outcomes"
 import { ENQUIRY_PIPELINE_STAGES } from "@/lib/crm/deal-pipeline"
+import { enquiryDueForExpiry, eventsFromRaceDate } from "@/lib/crm/enquiry-expiry"
 import { DEFAULT_LEAD_TIMEZONE } from "@/lib/crm/lead-timezone"
 import {
   FOLLOW_UP_CLOSED_SUMMARY,
@@ -72,7 +73,7 @@ async function lastClientMessages(admin: AdminClient, dealIds: string[]): Promis
 async function moveInConversationToDeciding(admin: AdminClient, now: Date): Promise<number> {
   const { data, error } = await admin
     .from("deals")
-    .select("id, next_action_due_at, enquiry_replied_at, updated_at")
+    .select("id, stage, enquiry_stage, next_action_due_at, enquiry_replied_at, updated_at, races ( event_date )")
     .eq("enquiry_stage", "contacted")
     .in("stage", [...ENQUIRY_PIPELINE_STAGES])
     .limit(500)
@@ -84,6 +85,19 @@ async function moveInConversationToDeciding(admin: AdminClient, now: Date): Prom
   const calls = await listCallAttemptsForDeals(deals.map((row) => String(row.id)))
   let moved = 0
   for (const deal of deals) {
+    const race = one(deal.races as { event_date: string | null } | Array<{ event_date: string | null }> | null)
+    if (
+      enquiryDueForExpiry(
+        {
+          stage: String(deal.stage ?? "draft"),
+          enquiry_stage: (deal.enquiry_stage as string | null) ?? "contacted",
+          events: eventsFromRaceDate(race?.event_date),
+        },
+        now,
+      )
+    ) {
+      continue
+    }
     const firstCall = firstConnectedCall(calls[String(deal.id)])
     const replied = (deal.enquiry_replied_at as string | null) ?? null
     // Staff can move a lead to In conversation by hand with no call or reply logged; time that from the change.
@@ -125,7 +139,7 @@ async function remindOrClose(
   const { data, error } = await admin
     .from("deals")
     .select(
-      "id, reference, source, owner_profile_id, next_action_due_at, enquiry_replied_at, updated_at, crm_contacts!primary_contact_id ( full_name, phone, email ), races ( name )",
+      "id, reference, source, stage, enquiry_stage, owner_profile_id, next_action_due_at, enquiry_replied_at, updated_at, crm_contacts!primary_contact_id ( full_name, phone, email ), races ( name, event_date )",
     )
     .eq("enquiry_stage", "follow_up")
     .in("stage", [...ENQUIRY_PIPELINE_STAGES])
@@ -176,6 +190,19 @@ async function remindOrClose(
 
   for (const deal of deals) {
     const dealId = String(deal.id)
+    const race = one(deal.races as { name: string | null; event_date: string | null } | Array<{ name: string | null; event_date: string | null }> | null)
+    if (
+      enquiryDueForExpiry(
+        {
+          stage: String(deal.stage ?? "proposal"),
+          enquiry_stage: (deal.enquiry_stage as string | null) ?? "follow_up",
+          events: eventsFromRaceDate(race?.event_date),
+        },
+        now,
+      )
+    ) {
+      continue
+    }
     const lastCall = latestConnectedCall(calls[dealId])
     const lastConversationAt = latestTime(
       lastCall?.created_at,
@@ -239,7 +266,6 @@ async function remindOrClose(
     if (!claimed) continue
 
     const contact = one(deal.crm_contacts as Person | Person[] | null)
-    const race = one(deal.races as { name: string | null } | Array<{ name: string | null }> | null)
     const sent = await sendFollowUpReminder({
       to,
       dealId,

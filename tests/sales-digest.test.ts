@@ -68,6 +68,13 @@ describe("sales digest", () => {
       deal({ id: "d4", owner_profile_id: "ollie", enquiry_stage: "follow_up", next_action_due_at: "2026-10-30T06:00:00.000Z" }),
       deal({ id: "d5", owner_profile_id: "sam", enquiry_stage: "follow_up", next_action_due_at: "2026-10-27T06:00:00.000Z" }),
       deal({ id: "d6", owner_profile_id: "ollie", source: "website" }),
+      deal({
+        id: "d7",
+        owner_profile_id: "ollie",
+        enquiry_stage: "follow_up",
+        next_action_due_at: "2026-10-27T06:00:00.000Z",
+        eventDate: "2026-10-25",
+      }),
     ]
     const digest = buildSalesDigest({ deals, calls, ownerProfileId: "ollie", includeUnclaimed: true, now: NOW })
     assert.deepEqual(digest.calls.map((row) => row.dealId), ["d1"])

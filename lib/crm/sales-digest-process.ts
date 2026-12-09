@@ -43,7 +43,7 @@ async function loadDigestDeals(admin: AdminClient): Promise<DigestDeal[]> {
   const { data, error } = await admin
     .from("deals")
     .select(
-      "id, reference, stage, enquiry_stage, source, created_at, next_action, next_action_due_at, owner_profile_id, crm_contacts!primary_contact_id ( full_name, phone ), races ( name )",
+      "id, reference, stage, enquiry_stage, source, created_at, next_action, next_action_due_at, owner_profile_id, crm_contacts!primary_contact_id ( full_name, phone ), races ( name, event_date )",
     )
     .eq("source", "marketing")
     .in("enquiry_stage", ["new", "contacted", "follow_up"])
@@ -52,7 +52,9 @@ async function loadDigestDeals(admin: AdminClient): Promise<DigestDeal[]> {
   if (error) throw new Error(error.message)
   return (data ?? []).map((row) => {
     const contact = one(row.crm_contacts as Person | Person[] | null)
-    const race = one(row.races as { name: string | null } | Array<{ name: string | null }> | null)
+    const race = one(
+      row.races as { name: string | null; event_date: string | null } | Array<{ name: string | null; event_date: string | null }> | null,
+    )
     return {
       id: String(row.id),
       reference: String(row.reference ?? ""),
@@ -66,6 +68,7 @@ async function loadDigestDeals(admin: AdminClient): Promise<DigestDeal[]> {
       name: contact?.full_name?.trim() || "Lead",
       phone: contact?.phone?.trim() || null,
       interest: race?.name?.trim() || "",
+      eventDate: race?.event_date ?? null,
     }
   })
 }

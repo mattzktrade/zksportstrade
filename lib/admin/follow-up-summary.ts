@@ -3,6 +3,7 @@ import { inboxWaitState } from "@/lib/assistant/inbox"
 import { listCallAttemptsForDeals } from "@/lib/crm/call-attempts-store"
 import { CALL_OUTCOME_LABELS, enquiryCallDueAt, enquiryNeedsCall } from "@/lib/crm/call-outcomes"
 import { adminEnquiryListPath } from "@/lib/crm/deal-pipeline"
+import { enquiryDueForExpiry, eventsFromRaceDate } from "@/lib/crm/enquiry-expiry"
 
 export const INBOX_NEEDS_REPLY_HREF = "/admin/assistant?view=needs_reply"
 export const INBOX_REPLIED_HREF = "/admin/assistant?view=replied"
@@ -68,7 +69,7 @@ export async function loadFollowUpSummary(input: { ownerProfileId?: string | nul
       let query = admin
         .from("deals")
         .select(
-          "id, reference, source, stage, enquiry_stage, created_at, next_action_due_at, owner_profile_id, crm_contacts!primary_contact_id ( full_name, phone ), races ( name )",
+          "id, reference, source, stage, enquiry_stage, created_at, next_action_due_at, owner_profile_id, crm_contacts!primary_contact_id ( full_name, phone ), races ( name, event_date )",
         )
         .eq("source", "marketing")
         .eq("enquiry_stage", "new")
@@ -83,7 +84,7 @@ export async function loadFollowUpSummary(input: { ownerProfileId?: string | nul
     (() => {
       let query = admin
         .from("deals")
-        .select("id, reference, next_action_due_at, crm_contacts!primary_contact_id ( full_name, phone ), races ( name )")
+        .select("id, reference, stage, enquiry_stage, next_action_due_at, crm_contacts!primary_contact_id ( full_name, phone ), races ( name, event_date )")
         .eq("enquiry_stage", "follow_up")
         .in("stage", ["draft", "sourcing", "proposal"])
         .not("next_action_due_at", "is", null)
@@ -107,25 +108,28 @@ export async function loadFollowUpSummary(input: { ownerProfileId?: string | nul
     if (lastClient && Date.parse(lastClient) >= weekAgo) inboxRepliesThisWeek += 1
   }
 
+  type RaceEmbed = { name: string | null; event_date: string | null }
+
   const deals = dealsRes.data ?? []
   const calls = await listCallAttemptsForDeals(deals.map((row) => String(row.id)))
   const endOfToday = new Date(now)
   endOfToday.setHours(23, 59, 59, 999)
   const rows: FollowUpCallRow[] = []
   for (const deal of deals) {
+    const race = one(deal.races as RaceEmbed | RaceEmbed[] | null)
     const shape = {
       source: String(deal.source),
       stage: String(deal.stage),
       enquiry_stage: deal.enquiry_stage as string | null,
       created_at: String(deal.created_at),
       next_action_due_at: (deal.next_action_due_at as string | null) ?? null,
+      events: eventsFromRaceDate(race?.event_date),
     }
     const summary = calls[String(deal.id)]
-    if (!enquiryNeedsCall(shape, summary)) continue
+    if (!enquiryNeedsCall(shape, summary, now)) continue
     const dueAt = enquiryCallDueAt(shape, summary)
     if (dueAt > endOfToday.getTime()) continue
     const contact = one(deal.crm_contacts as { full_name: string | null; phone: string | null } | Array<{ full_name: string | null; phone: string | null }> | null)
-    const race = one(deal.races as { name: string | null } | Array<{ name: string | null }> | null)
     rows.push({
       id: String(deal.id),
       kind: "call",
@@ -142,10 +146,20 @@ export async function loadFollowUpSummary(input: { ownerProfileId?: string | nul
   const callsDueNow = rows.filter((row) => row.dueAt <= now.getTime()).length
   const callsDueToday = rows.length
 
-  const followUps = followUpRes.data ?? []
+  const followUps = (followUpRes.data ?? []).filter((deal) => {
+    const race = one(deal.races as RaceEmbed | RaceEmbed[] | null)
+    return !enquiryDueForExpiry(
+      {
+        stage: String(deal.stage ?? "proposal"),
+        enquiry_stage: (deal.enquiry_stage as string | null) ?? "follow_up",
+        events: eventsFromRaceDate(race?.event_date),
+      },
+      now,
+    )
+  })
   for (const deal of followUps) {
     const contact = one(deal.crm_contacts as { full_name: string | null; phone: string | null } | Array<{ full_name: string | null; phone: string | null }> | null)
-    const race = one(deal.races as { name: string | null } | Array<{ name: string | null }> | null)
+    const race = one(deal.races as RaceEmbed | RaceEmbed[] | null)
     rows.push({
       id: String(deal.id),
       kind: "follow_up",

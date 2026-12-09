@@ -1,4 +1,5 @@
 import { enquiryCrmStageFromDeal, isOpenEnquiry, type EnquiryCrmStage } from "@/lib/crm/deal-pipeline"
+import { enquiryDueForExpiry, type EnquiryExpiryEvent } from "@/lib/crm/enquiry-expiry"
 import { localDayAt, nextContactWindowTime } from "@/lib/crm/lead-timezone"
 import type { MarketingOutreachStopReason } from "@/lib/integrations/marketing-leads/outreach-types"
 
@@ -205,13 +206,19 @@ type CallListDeal = {
   enquiry_stage?: string | null
   created_at: string
   next_action_due_at: string | null
+  events?: EnquiryExpiryEvent[]
 }
 
 /** Marketing leads nobody has spoken to yet, with calls left in the cadence. */
-export function enquiryNeedsCall(deal: CallListDeal, summary: EnquiryCallSummary | undefined): boolean {
+export function enquiryNeedsCall(
+  deal: CallListDeal,
+  summary: EnquiryCallSummary | undefined,
+  now: Date = new Date(),
+): boolean {
   if (deal.source !== "marketing") return false
   if (!isOpenEnquiry(deal)) return false
   if (enquiryCrmStageFromDeal(deal) !== "new") return false
+  if (enquiryDueForExpiry(deal, now)) return false
   if (summary?.connected) return false
   return (summary?.attempts ?? 0) < MAX_CALL_ATTEMPTS
 }

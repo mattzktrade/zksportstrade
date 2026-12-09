@@ -2,6 +2,7 @@ import { createAdminClient } from "@/lib/supabase/admin"
 import { listCallAttemptsForDeals } from "@/lib/crm/call-attempts-store"
 import { enquiryCallDueAt, enquiryNeedsCall, type EnquiryCallSummary } from "@/lib/crm/call-outcomes"
 import { enquiryCrmStageFromDeal } from "@/lib/crm/deal-pipeline"
+import { eventsFromRaceDate } from "@/lib/crm/enquiry-expiry"
 import { inboxWaitState } from "@/lib/assistant/inbox"
 
 export const UNMATCHED_CAMPAIGN_ID = "unmatched"
@@ -34,6 +35,7 @@ export type CampaignLead = {
   owner_name: string | null
   enquiry_replied_at: string | null
   ad_name: string | null
+  eventDate?: string | null
   calls?: EnquiryCallSummary
   sequence?: { status: string; stop_reason: string | null }
   conversation?: { clientReplied: boolean; needsOurReply: boolean }
@@ -138,8 +140,8 @@ export function countCampaignLeads(leads: CampaignLead[], now = new Date()): Cam
       }
     }
     if (lead.conversation?.needsOurReply) counts.waitingForOurReply += 1
-    const callDeal = { ...lead, source: "marketing" }
-    if (enquiryNeedsCall(callDeal, lead.calls) && enquiryCallDueAt(callDeal, lead.calls) <= now.getTime()) {
+    const callDeal = { ...lead, source: "marketing", events: eventsFromRaceDate(lead.eventDate) }
+    if (enquiryNeedsCall(callDeal, lead.calls, now) && enquiryCallDueAt(callDeal, lead.calls) <= now.getTime()) {
       counts.callsDueNow += 1
     }
     if (lead.sequence?.status === "active") counts.inSequence += 1
@@ -192,22 +194,26 @@ export function buildCampaignReports(
   }
   return [...groups.entries()]
     .map(([id, group]) => {
-      const times = group.map((lead) => lead.created_at).sort()
       const race = races.get(id)
+      const leadsWithEvent = group.map((lead) => ({
+        ...lead,
+        eventDate: lead.eventDate ?? (lead.race_id ? races.get(lead.race_id)?.eventDate ?? null : null),
+      }))
+      const times = leadsWithEvent.map((lead) => lead.created_at).sort()
       return {
         id,
         name: race?.name ?? "No event matched",
         eventDate: race?.eventDate ?? null,
         firstLeadAt: times[0],
         lastLeadAt: times[times.length - 1],
-        counts: countCampaignLeads(group, now),
+        counts: countCampaignLeads(leadsWithEvent, now),
         byAd: breakdown(
-          group,
+          leadsWithEvent,
           (lead) => ({ key: lead.ad_name || "-", label: lead.ad_name || "Ad name not sent" }),
           now,
         ),
         byOwner: breakdown(
-          group,
+          leadsWithEvent,
           (lead) => ({
             key: lead.owner_profile_id || "unassigned",
             label: lead.owner_profile_id ? lead.owner_name || "Unknown" : "Unassigned",
