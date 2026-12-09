@@ -74,14 +74,15 @@ export function ContactWidget() {
         type="button"
         onClick={() => setOpen((v) => !v)}
         className={cn(
-          "inline-flex items-center gap-2 rounded-full bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground shadow-lg transition hover:bg-primary/90",
+          "inline-flex items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition hover:bg-primary/90",
+          "h-10 w-10 sm:h-auto sm:w-auto sm:gap-2 sm:px-4 sm:py-3 sm:text-sm sm:font-semibold",
           open && "bg-foreground hover:bg-foreground/90",
         )}
         aria-expanded={open}
         aria-label="Open contact options"
       >
-        <MessageCircle className="h-5 w-5" />
-        <span>Contact us</span>
+        <MessageCircle className="h-4 w-4 sm:h-5 sm:w-5" />
+        <span className="hidden sm:inline">Contact us</span>
       </button>
     </div>
   )
