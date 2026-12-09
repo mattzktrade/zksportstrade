@@ -4,7 +4,7 @@ import { missingOutreachRelation } from "@/lib/integrations/marketing-leads/outr
 import { resolveOutreachInterestForDeal } from "@/lib/integrations/marketing-leads/outreach-interest"
 import { firstNameFromFullName } from "@/lib/integrations/marketing-leads/outreach-render"
 import { MARKETING_OUTREACH_SEQUENCE } from "@/lib/integrations/marketing-leads/outreach-types"
-import { normalizeMarketingPhone } from "@/lib/integrations/marketing-leads/parse"
+import { isWebsiteMarketingLeadNotes, normalizeMarketingPhone } from "@/lib/integrations/marketing-leads/parse"
 import { processMarketingOutreach } from "@/lib/integrations/marketing-leads/outreach-process"
 import { findActiveOutreachByEmail, findActiveOutreachByPhone } from "@/lib/integrations/marketing-leads/outreach-store"
 
@@ -32,6 +32,9 @@ export async function enrollMarketingOutreach(dealId: string): Promise<{ ok: boo
   }
   if (deal.source !== "marketing") {
     return { ok: true, enrolled: false, message: "Not a marketing enquiry." }
+  }
+  if (isWebsiteMarketingLeadNotes(typeof deal.notes === "string" ? deal.notes : null)) {
+    return { ok: true, enrolled: false, message: "Website availability requests are not enrolled." }
   }
 
   const { data: settings, error: settingsError } = await admin

@@ -463,6 +463,15 @@ export function normalizeMarketingPhone(value: string | null | undefined): strin
   return (value ?? "").replace(/\D/g, "")
 }
 
+export function isWebsiteMarketingLeadNotes(notes: string | null | undefined): boolean {
+  return /^\s*Website enquiry\b/i.test(notes ?? "")
+}
+
+export function isWebsiteMarketingLeadPayload(payload: unknown): boolean {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return false
+  return (payload as { origin?: unknown }).origin === "website"
+}
+
 export function formatMarketingLeadNotes(payload: MarketingLeadPayload): string {
   const lines: string[] = [payload.origin === "website" ? "Website enquiry" : "Marketing lead (Meta)"]
   const campaignBits = [

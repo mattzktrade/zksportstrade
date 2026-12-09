@@ -528,7 +528,9 @@ export async function ingestMarketingLead(payload: MarketingLeadPayload): Promis
       .eq("lead_id", payload.leadId)
 
     try {
-      await enrollMarketingOutreach(String(deal.id))
+      if (!fromWebsite) {
+        await enrollMarketingOutreach(String(deal.id))
+      }
     } catch (error) {
       console.error("[marketing-outreach] enroll failed", error)
     }

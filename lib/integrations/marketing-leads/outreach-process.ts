@@ -6,7 +6,8 @@ import {
   shouldAdvanceOutreachStage,
   type OutreachChannelOutcome,
 } from "@/lib/integrations/marketing-leads/outreach-labels"
-import { stopMarketingOutreach } from "@/lib/integrations/marketing-leads/outreach-stop"
+import { stopMarketingOutreach, stopWebsiteOriginOutreach } from "@/lib/integrations/marketing-leads/outreach-stop"
+import { isWebsiteMarketingLeadNotes } from "@/lib/integrations/marketing-leads/parse"
 import { outreachDueAt, outreachSendWindowStart } from "@/lib/integrations/marketing-leads/outreach-delay"
 import { resolveOutreachInterestForDeal } from "@/lib/integrations/marketing-leads/outreach-interest"
 import {
@@ -404,6 +405,12 @@ async function processEnrollment(
   steps: MarketingOutreachStep[],
   now: Date,
 ): Promise<{ sent: number; skipped: number; failed: number }> {
+  const { data: deal } = await admin.from("deals").select("notes").eq("id", enrollment.deal_id).maybeSingle()
+  if (isWebsiteMarketingLeadNotes(typeof deal?.notes === "string" ? deal.notes : null)) {
+    await stopMarketingOutreach(enrollment.deal_id, "website")
+    return { sent: 0, skipped: 0, failed: 0 }
+  }
+
   if (!(await claimEnrollment(admin, enrollment, now))) {
     return { sent: 0, skipped: 0, failed: 0 }
   }
@@ -535,6 +542,12 @@ export async function processMarketingOutreach(options?: {
   if (!admin) return { processed: 0, sent: 0, skipped: 0, failed: 0, message: "Service role not configured." }
 
   try {
+    try {
+      await stopWebsiteOriginOutreach()
+    } catch (error) {
+      console.error("[marketing-outreach] stop website origin failed", error)
+    }
+
     const enabled = await loadSettings(admin, MARKETING_OUTREACH_SEQUENCE)
     if (enabled == null) {
       return { processed: 0, sent: 0, skipped: 0, failed: 0, message: "Outreach tables are not applied yet." }

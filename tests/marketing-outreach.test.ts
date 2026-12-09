@@ -206,6 +206,15 @@ describe("marketing outreach labels and stop rules", () => {
       marketingFollowUpForEnquiry({ dealId: "d1", source: "referral", sequenceEnabled: false }),
       undefined,
     )
+    assert.equal(
+      marketingFollowUpForEnquiry({
+        dealId: "d1",
+        source: "marketing",
+        notes: "Website enquiry\nCampaign: Abu Dhabi GP 2027",
+        sequenceEnabled: true,
+      }),
+      undefined,
+    )
   })
 })
 
@@ -257,11 +266,14 @@ describe("marketing outreach wiring", () => {
   it("enrolls new marketing leads and runs follow-up on the integration cron", () => {
     const ingest = readFileSync("lib/integrations/marketing-leads/ingest.ts", "utf8")
     assert.match(ingest, /enrollMarketingOutreach/)
+    assert.match(ingest, /if \(!fromWebsite\)/)
     const enroll = readFileSync("lib/integrations/marketing-leads/outreach-enroll.ts", "utf8")
     assert.match(enroll, /Marketing follow-up is paused/)
+    assert.match(enroll, /Website availability requests are not enrolled/)
     assert.match(enroll, /outreachDueAt/)
     assert.match(enroll, /outreachDelayMs\(stage1Delay\) === 0/)
     const process = readFileSync("lib/integrations/marketing-leads/outreach-process.ts", "utf8")
+    assert.match(process, /stopWebsiteOriginOutreach/)
     assert.match(process, /data\?\.enabled === true/)
     assert.match(process, /recordOutreachOutbound/)
     assert.match(process, /RETRYABLE_OUTREACH_SKIP_REASONS/)
@@ -285,6 +297,8 @@ describe("marketing outreach wiring", () => {
     const followUp = readFileSync("app/(admin)/admin/marketing/follow-up/page.tsx", "utf8")
     assert.match(followUp, /SalesTemplatesEditor/)
     assert.match(followUp, /How it works/)
+    assert.match(followUp, /landing-page availability requests still land/)
+    assert.doesNotMatch(followUp, /Website and Meta leads arrive/)
     assert.doesNotMatch(followUp, /MARKETING_LEAD_WEBHOOK/)
     const editor = readFileSync("app/(admin)/admin/templates/templates-client.tsx", "utf8")
     assert.match(editor, /Send this sequence automatically/)

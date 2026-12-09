@@ -7,6 +7,8 @@ import { inboundEnquirySource, resolvedEnquiryTemperature } from "../lib/crm/dea
 import { MARKETING_LEAD_EXAMPLE_PAYLOAD } from "../lib/integrations/marketing-leads/contract"
 import {
   formatMarketingLeadNotes,
+  isWebsiteMarketingLeadNotes,
+  isWebsiteMarketingLeadPayload,
   normalizeMarketingAlias,
   parseMarketingLeadWebhookBody,
 } from "../lib/integrations/marketing-leads/parse"
@@ -144,6 +146,11 @@ describe("marketing lead payload", () => {
     assert.match(notes, /Days: 3-day weekend/)
     assert.doesNotMatch(notes, /Meta lead id/)
     assert.doesNotMatch(notes, /ownerEmail/i)
+    assert.equal(isWebsiteMarketingLeadNotes(notes), true)
+    assert.equal(isWebsiteMarketingLeadPayload(parsed.payload), true)
+    assert.equal(isWebsiteMarketingLeadNotes("Marketing lead (Meta)\nCampaign: Mexico"), false)
+    assert.equal(isWebsiteMarketingLeadPayload({ origin: "website" }), true)
+    assert.equal(isWebsiteMarketingLeadPayload(MARKETING_LEAD_EXAMPLE_PAYLOAD), false)
   })
 
   it("writes package, tickets and answers into notes", () => {

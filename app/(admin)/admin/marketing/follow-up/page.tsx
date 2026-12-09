@@ -16,7 +16,7 @@ export default async function MarketingFollowUpPage() {
     <div className="mx-auto max-w-5xl space-y-5 p-3 sm:p-4 lg:p-5">
       <AdminPageHeader
         title="Lead follow-up"
-        description="Email and WhatsApp follow-up for marketing leads that land on Enquiries."
+        description="Email and WhatsApp follow-up for Meta Instant Form leads that land on Enquiries."
       />
       <MarketingSectionNav />
 
@@ -24,8 +24,8 @@ export default async function MarketingFollowUpPage() {
         <p className="font-semibold text-foreground">How it works</p>
         <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
           <li>
-            Website and Meta leads arrive on Sales → Enquiries. If the sequence is on, they get these three messages until
-            they reply, book, or someone on the team speaks to them.
+            Meta Instant Form leads get these three messages until they reply, book, or someone on the team speaks to
+            them. Abu Dhabi landing-page availability requests still land on Enquiries, but they are not enrolled.
           </li>
           <li>
             Stage 1 waits the hours and minutes you set — five minutes by default, so it does not feel instant. Stages 2

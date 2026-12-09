@@ -20,6 +20,7 @@ export const MARKETING_OUTREACH_STOP_REASONS = [
   "spoke",
   "purchased",
   "do_not_contact",
+  "website",
 ] as const
 export type MarketingOutreachStopReason = (typeof MARKETING_OUTREACH_STOP_REASONS)[number]
 

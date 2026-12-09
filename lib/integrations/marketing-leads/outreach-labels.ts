@@ -1,3 +1,4 @@
+import { isWebsiteMarketingLeadNotes } from "@/lib/integrations/marketing-leads/parse"
 import type {
   MarketingOutreachChannel,
   MarketingOutreachSend,
@@ -18,6 +19,7 @@ const STOP_LABELS: Record<MarketingOutreachStopReason, string> = {
   spoke: "Spoke on the phone — follow-up stopped",
   purchased: "Booked — follow-up stopped",
   do_not_contact: "Do not contact — follow-up stopped",
+  website: "Website enquiry — follow-up stopped",
 }
 
 export function marketingOutreachStopLabel(reason: string | null | undefined): string | null {
@@ -122,11 +124,13 @@ export function toEnquiryOutreachBadge(summary: MarketingOutreachSummary): Enqui
 export function marketingFollowUpForEnquiry(input: {
   dealId: string
   source: string
+  notes?: string | null
   outreach?: EnquiryOutreachBadge
   sequenceEnabled: boolean
 }): EnquiryOutreachBadge | undefined {
   if (input.outreach) return input.outreach
   if (input.source !== "marketing") return undefined
+  if (isWebsiteMarketingLeadNotes(input.notes)) return undefined
   return {
     dealId: input.dealId,
     status: "stopped",

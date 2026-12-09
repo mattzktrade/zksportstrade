@@ -241,6 +241,7 @@ describe("call tracking wiring", () => {
     assert.match(enroll, /findActiveOutreachByEmail/)
     assert.match(enroll, /findActiveOutreachByPhone/)
     assert.match(enroll, /Already in follow-up on another enquiry/)
+    assert.match(enroll, /Website availability requests are not enrolled/)
   })
 
   it("creates the call log table and backfills auto-Contacted leads", () => {

@@ -98,7 +98,8 @@ export function SalesTemplatesEditor({
         <div>
           <h2 className="text-lg font-semibold text-foreground">Marketing lead follow-up</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Edit the three messages, then turn the sequence on and save. Nothing goes out until that box is ticked.
+            Edit the three messages, then turn the sequence on and save. This is for Meta Instant Form leads only —
+            landing-page availability requests are not enrolled. Nothing goes out until that box is ticked.
           </p>
         </div>
         <button
@@ -118,14 +119,14 @@ export function SalesTemplatesEditor({
         </p>
       ) : (
         <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
-          Automatic sending is on. New marketing leads get these messages until they reply or someone on the team takes
-          over.
+          Automatic sending is on. New Meta Instant Form leads get these messages until they reply or someone on the team
+          takes over. Landing-page availability requests are not enrolled.
         </p>
       )}
 
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
-        Send this sequence automatically on new marketing leads
+        Send this sequence automatically on new Meta marketing leads
       </label>
 
       {drafts.map((step, index) => (

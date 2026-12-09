@@ -474,6 +474,7 @@ export function EnquiriesClient({
     marketingFollowUpForEnquiry({
       dealId: deal.id,
       source: deal.source,
+      notes: deal.notes,
       outreach: outreachByDeal[deal.id],
       sequenceEnabled: outreachSequenceEnabled,
     })
