@@ -10,6 +10,14 @@ export const TICKETING_MODES = [
 
 export type TicketingMode = (typeof TICKETING_MODES)[number]
 
+/** Product create/edit options. Hybrid stays in TICKETING_MODES for existing bookings. */
+export const SELECTABLE_TICKETING_MODES = [
+  "zk_digital",
+  "physical",
+  "external_digital",
+  "supplier_direct",
+] as const satisfies readonly TicketingMode[]
+
 export const TICKET_KINDS = ["zk_digital", "physical", "external_digital"] as const
 export type TicketKind = (typeof TICKET_KINDS)[number]
 

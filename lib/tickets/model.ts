@@ -5,6 +5,7 @@ import {
   ADMITTABLE_STATUSES,
   OPEN_TICKET_STATUSES,
   PHYSICAL_LOCATIONS,
+  SELECTABLE_TICKETING_MODES,
   TICKET_KINDS,
   TICKET_STATUSES,
   TICKETING_MODES,
@@ -41,6 +42,12 @@ export function resolvedTicketingMode(
   packageMode: string | null | undefined,
 ): TicketingMode {
   return parseTicketingMode(bookingMode) ?? parseTicketingMode(packageMode) ?? "supplier_direct"
+}
+
+export function ticketingModesForSelect(current?: string | null): TicketingMode[] {
+  const parsed = parseTicketingMode(current)
+  if (parsed === "hybrid") return [...TICKETING_MODES]
+  return [...SELECTABLE_TICKETING_MODES]
 }
 
 export function ticketingModeLabel(mode: TicketingMode): string {

@@ -10,7 +10,13 @@ import {
   decideScan,
   serialIsAvailable,
 } from "../lib/tickets/engine"
-import { doorDayOptions, guestTicketStatusFromTicket, ticketKindForMode, ticketValidOnIsoDate } from "../lib/tickets/model"
+import {
+  doorDayOptions,
+  guestTicketStatusFromTicket,
+  ticketKindForMode,
+  ticketValidOnIsoDate,
+  ticketingModesForSelect,
+} from "../lib/tickets/model"
 import type { TicketRecord } from "../lib/tickets/types"
 
 const SECRET = "test-ticket-secret"
@@ -198,6 +204,16 @@ test("a 3-day pass scans again the next day, but not twice on the same day", () 
   assert.equal(saturday.code, "ok")
   const second = applyAdmit(friday.ok ? friday.ticket : ticket(), "2026-11-21T17:00:00Z", "staff-2", "2026-11-21")
   assert.equal(second.ok, true)
+})
+
+test("product ticketing select hides official ticket plus ZK door pass", () => {
+  assert.deepEqual(ticketingModesForSelect(), [
+    "zk_digital",
+    "physical",
+    "external_digital",
+    "supplier_direct",
+  ])
+  assert.equal(ticketingModesForSelect("hybrid").includes("hybrid"), true)
 })
 
 test("walk-up tickets are only for products ZK scans", () => {

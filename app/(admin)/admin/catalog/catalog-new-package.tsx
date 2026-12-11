@@ -18,9 +18,12 @@ import { findPackageTemplate, PACKAGE_TEMPLATES } from "@/lib/catalog/package-te
 import { PACKAGE_DURATION_OPTIONS } from "@/lib/catalog/package-duration"
 import { packageEventDefaultsFromRace } from "@/lib/catalog/race-circuit"
 import { CatalogImageField } from "@/components/admin/catalog-image-field"
+import { AttachInvoiceButton } from "@/components/admin/attach-invoice-button"
 import { PackageCopyFields } from "@/components/admin/package-copy-fields"
 import { PackageFaqFields } from "@/components/admin/package-faq-fields"
 import { suggestedPackageFaqs, type PackageFaq, type PackageFaqSource } from "@/lib/catalog/package-faqs"
+import { parseTicketingMode, ticketingModeLabel, ticketingModesForSelect } from "@/lib/tickets/model"
+import type { TicketingMode } from "@/lib/tickets/types"
 
 const NEW_EVENT_ID = "__new__"
 
@@ -140,9 +143,6 @@ export function CatalogNewPackage({
   const [newEventName, setNewEventName] = useState("")
   const [newEventShortName, setNewEventShortName] = useState("")
   const [newEventSeason, setNewEventSeason] = useState(new Date().getFullYear())
-  const [sellOnWix, setSellOnWix] = useState(false)
-  const [wixMultiplier, setWixMultiplier] = useState("")
-  const [wixManualPrice, setWixManualPrice] = useState("")
   const [name, setName] = useState("")
   const [circuit, setCircuit] = useState("")
   const [location, setLocation] = useState("")
@@ -159,14 +159,18 @@ export function CatalogNewPackage({
   const [isEnquiry, setIsEnquiry] = useState(false)
   const [requiresBookingApproval, setRequiresBookingApproval] = useState(false)
   const [featured, setFeatured] = useState(false)
-  const [isHidden, setIsHidden] = useState(false)
+  const [liveOnPortal, setLiveOnPortal] = useState(true)
+  const [ticketingMode, setTicketingMode] = useState<TicketingMode>("supplier_direct")
+  const [ticketingVenue, setTicketingVenue] = useState("")
+  const [ticketingDoors, setTicketingDoors] = useState("")
+  const [ticketingHeadshot, setTicketingHeadshot] = useState(true)
   const [brochureUrl, setBrochureUrl] = useState("")
   const [initialQty, setInitialQty] = useState("0")
   const [initialUnitCost, setInitialUnitCost] = useState("")
   const [initialSupplierAccountId, setInitialSupplierAccountId] = useState("")
   const [initialSupplierReference, setInitialSupplierReference] = useState("")
-  const [initialIssuedAt, setInitialIssuedAt] = useState("")
   const [initialPaymentDueDate, setInitialPaymentDueDate] = useState("")
+  const [initialGuestDetailsDeadline, setInitialGuestDetailsDeadline] = useState("")
   const [initialPoNote, setInitialPoNote] = useState("")
   const [faqs, setFaqs] = useState<PackageFaq[]>([])
   const [createdPackageId, setCreatedPackageId] = useState<string | null>(null)
@@ -177,7 +181,6 @@ export function CatalogNewPackage({
   const [duration, setDuration] = useState("")
   const [inventoryIsStandalone, setInventoryIsStandalone] = useState(false)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
-  const createFileInputRef = useRef<HTMLInputElement>(null)
 
   const isFormula1 = eventCategory === "formula_1"
   const creatingNewEvent = !isFormula1 && raceId === NEW_EVENT_ID
@@ -215,9 +218,6 @@ export function CatalogNewPackage({
     setNewEventName("")
     setNewEventShortName("")
     setNewEventSeason(new Date().getFullYear())
-    setSellOnWix(false)
-    setWixMultiplier("")
-    setWixManualPrice("")
     setName("")
     setDescription("")
     setImage("")
@@ -227,14 +227,18 @@ export function CatalogNewPackage({
     setIsEnquiry(false)
     setRequiresBookingApproval(false)
     setFeatured(false)
-    setIsHidden(false)
+    setLiveOnPortal(true)
+    setTicketingMode("supplier_direct")
+    setTicketingVenue("")
+    setTicketingDoors("")
+    setTicketingHeadshot(true)
     setBrochureUrl("")
     setInitialQty("0")
     setInitialUnitCost("")
     setInitialSupplierAccountId("")
     setInitialSupplierReference("")
-    setInitialIssuedAt("")
     setInitialPaymentDueDate("")
+    setInitialGuestDetailsDeadline("")
     setInitialPoNote("")
     setFaqs(
       suggestedPackageFaqs({
@@ -255,7 +259,6 @@ export function CatalogNewPackage({
     setSavedRaceId(null)
     setBrochureUrlLive(null)
     setInitialFiles([])
-    if (createFileInputRef.current) createFileInputRef.current.value = ""
     setDuration("")
     setInventoryIsStandalone(false)
     setFieldErrors({})
@@ -297,14 +300,6 @@ export function CatalogNewPackage({
     if (!open) return
     formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
   }, [open])
-
-  useEffect(() => {
-    if (isEnquiry || isHidden) {
-      setSellOnWix(false)
-      setWixMultiplier("")
-      setWixManualPrice("")
-    }
-  }, [isEnquiry, isHidden])
 
   useEffect(() => {
     if (!selectedRace) return
@@ -390,8 +385,8 @@ export function CatalogNewPackage({
         toast.error("Select a company as the source.")
         return
       }
-      if (qty <= 0 && (initialFiles.length > 0 || initialSupplierReference.trim() || initialIssuedAt.trim())) {
-        toast.error("Add initial stock before attaching a contract/invoice to this product.")
+      if (qty <= 0 && (initialFiles.length > 0 || initialSupplierReference.trim())) {
+        toast.error("Add initial stock before attaching an invoice to this product.")
         return
       }
       let initialCost: number | null = null
@@ -403,10 +398,6 @@ export function CatalogNewPackage({
         }
         initialCost = c
       }
-      if (initialIssuedAt.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(initialIssuedAt.trim())) {
-        toast.error("Issued date must be YYYY-MM-DD.")
-        return
-      }
       if (initialPaymentDueDate.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(initialPaymentDueDate.trim())) {
         toast.error("Payment due date must be YYYY-MM-DD.")
         return
@@ -415,27 +406,12 @@ export function CatalogNewPackage({
         toast.error("Add initial stock before setting a payment due date.")
         return
       }
-
-      let mult: number | null = null
-      if (sellOnWix && wixMultiplier.trim() !== "") {
-        const n = Number(wixMultiplier)
-        if (!Number.isFinite(n) || n <= 0) {
-          toast.error("Wix price multiplier must be a positive number (e.g. 1.1).")
-          return
-        }
-        mult = n
+      if (initialGuestDetailsDeadline.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(initialGuestDetailsDeadline.trim())) {
+        toast.error("Client deadline must be YYYY-MM-DD.")
+        return
       }
-      let manualWix: number | null = null
-      if (sellOnWix && wixManualPrice.trim() !== "") {
-        const n = Number(wixManualPrice)
-        if (!Number.isFinite(n) || n < 0) {
-          toast.error("Manual Wix price must be zero or a positive number.")
-          return
-        }
-        manualWix = n
-      }
-      if (sellOnWix && !isEnquiry && price == null && manualWix == null) {
-        toast.error("Sell on Wix needs a trade price or a manual Wix price.")
+      if (initialGuestDetailsDeadline.trim() && qty <= 0) {
+        toast.error("Add initial stock before setting a client deadline.")
         return
       }
 
@@ -460,7 +436,11 @@ export function CatalogNewPackage({
         is_enquiry: isEnquiry,
         requires_booking_approval: requiresBookingApproval,
         featured,
-        is_hidden: isHidden,
+        is_hidden: !liveOnPortal,
+        ticketing_mode: ticketingMode,
+        ticketing_venue_name: ticketingVenue.trim() || null,
+        ticketing_doors_time: ticketingDoors.trim() || null,
+        ticketing_require_headshot: ticketingHeadshot,
         sort_order: 100,
         brochure_url: brochureUrlLive,
         faqs,
@@ -515,16 +495,14 @@ export function CatalogNewPackage({
       let res = await createPackage({
         race_id: packageRaceId,
         ...packageFields,
-        sell_on_wix: sellOnWix,
-        retail_price_multiplier: mult,
-        wix_retail_price: manualWix,
+        sell_on_wix: false,
         initial_qty_available: qty,
         initial_unit_cost: initialCost,
         initial_cost_note: initialPoNote.trim() || null,
         initial_supplier_account_id: initialSupplierAccountId || null,
         initial_supplier_reference: initialSupplierReference.trim() || null,
-        initial_issued_at: initialIssuedAt.trim() || null,
         initial_payment_due_date: initialPaymentDueDate.trim() || null,
+        initial_guest_details_deadline: initialGuestDetailsDeadline.trim() || null,
         initial_po_note: initialPoNote.trim() || null,
       })
       if (!res.ok && missingFaqsColumn(res.message)) {
@@ -532,16 +510,14 @@ export function CatalogNewPackage({
           race_id: packageRaceId,
           ...packageFields,
           skipFaqs: true,
-          sell_on_wix: sellOnWix,
-          retail_price_multiplier: mult,
-          wix_retail_price: manualWix,
+          sell_on_wix: false,
           initial_qty_available: qty,
           initial_unit_cost: initialCost,
           initial_cost_note: initialPoNote.trim() || null,
           initial_supplier_account_id: initialSupplierAccountId || null,
           initial_supplier_reference: initialSupplierReference.trim() || null,
-          initial_issued_at: initialIssuedAt.trim() || null,
           initial_payment_due_date: initialPaymentDueDate.trim() || null,
+          initial_guest_details_deadline: initialGuestDetailsDeadline.trim() || null,
           initial_po_note: initialPoNote.trim() || null,
         })
         if (res.ok) toast.message("FAQs were not saved. The database does not have the faqs column yet.")
@@ -810,6 +786,53 @@ export function CatalogNewPackage({
               </span>
             </label>
           ) : null}
+        <Field
+          id="ticketing"
+          label="Ticketing"
+          className="sm:col-span-2"
+          hint="ZK digital is only for venues we scan at the door. Leave supplier-handled for official F1 tickets."
+        >
+          <select
+            value={ticketingMode}
+            onChange={(e) => setTicketingMode(parseTicketingMode(e.target.value) ?? "supplier_direct")}
+            className={inputClass(false)}
+          >
+            {ticketingModesForSelect(ticketingMode).map((mode) => (
+              <option key={mode} value={mode}>
+                {ticketingModeLabel(mode)}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {ticketingMode !== "supplier_direct" ? (
+          <>
+            <label className="block text-xs text-muted-foreground">
+              Door / venue name
+              <input
+                value={ticketingVenue}
+                onChange={(e) => setTicketingVenue(e.target.value)}
+                className="mt-1.5 w-full px-3 py-2 rounded-lg border border-border bg-background text-sm"
+              />
+            </label>
+            <label className="block text-xs text-muted-foreground">
+              Doors time
+              <input
+                value={ticketingDoors}
+                onChange={(e) => setTicketingDoors(e.target.value)}
+                placeholder="17:00"
+                className="mt-1.5 w-full px-3 py-2 rounded-lg border border-border bg-background text-sm"
+              />
+            </label>
+            <label className="flex items-center gap-2 text-sm sm:col-span-2">
+              <input
+                type="checkbox"
+                checked={ticketingHeadshot}
+                onChange={(e) => setTicketingHeadshot(e.target.checked)}
+              />
+              Show headshot at check-in
+            </label>
+          </>
+        ) : null}
       </div>
       </FormSection>
 
@@ -940,20 +963,11 @@ export function CatalogNewPackage({
             </div>
           </Field>
           <label className="block text-xs text-muted-foreground">
-            Contract / invoice
+            Invoice / contract number
             <input
               value={initialSupplierReference}
               onChange={(e) => setInitialSupplierReference(e.target.value)}
               placeholder="Supplier invoice or contract no."
-              className="mt-1.5 w-full px-3 py-2 rounded-lg border border-border bg-background text-sm"
-            />
-          </label>
-          <label className="block text-xs text-muted-foreground">
-            Issued date
-            <input
-              type="date"
-              value={initialIssuedAt}
-              onChange={(e) => setInitialIssuedAt(e.target.value)}
               className="mt-1.5 w-full px-3 py-2 rounded-lg border border-border bg-background text-sm"
             />
           </label>
@@ -967,7 +981,17 @@ export function CatalogNewPackage({
             />
             <span className="mt-1 block text-[11px] text-muted-foreground/80">When this supplier invoice is due to be paid.</span>
           </label>
-          <label className="block text-xs text-muted-foreground sm:col-span-2 lg:col-span-2">
+          <label className="block text-xs text-muted-foreground">
+            Client deadline
+            <input
+              type="date"
+              value={initialGuestDetailsDeadline}
+              onChange={(e) => setInitialGuestDetailsDeadline(e.target.value)}
+              className="mt-1.5 w-full px-3 py-2 rounded-lg border border-border bg-background text-sm"
+            />
+            <span className="mt-1 block text-[11px] text-muted-foreground/80">When guest names and headshots are due to the supplier.</span>
+          </label>
+          <label className="block text-xs text-muted-foreground sm:col-span-2 lg:col-span-4">
             Purchase order note
             <input
               value={initialPoNote}
@@ -977,42 +1001,13 @@ export function CatalogNewPackage({
             />
           </label>
         </div>
-        <div className="space-y-2">
-          <p className="text-xs text-muted-foreground">Attachments</p>
-          {initialFiles.length > 0 ? (
-            <ul className="space-y-1">
-              {initialFiles.map((file, index) => (
-                <li
-                  key={`${file.name}-${file.size}-${index}`}
-                  className="flex items-center justify-between gap-2 rounded border border-border bg-background px-2 py-1 text-xs"
-                >
-                  <span className="truncate">{file.name}</span>
-                  <button
-                    type="button"
-                    onClick={() => setInitialFiles((files) => files.filter((_, i) => i !== index))}
-                    className="text-[10px] font-medium text-destructive hover:underline"
-                  >
-                    Remove
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-xs italic text-muted-foreground">
-              Attach the signed contract or supplier invoice if you have it.
-            </p>
-          )}
-          <input
-            ref={createFileInputRef}
-            type="file"
-            accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png,image/webp"
-            onChange={(event) => {
-              const file = event.target.files?.[0]
-              if (!file) return
-              setInitialFiles((files) => [...files, file])
-              event.target.value = ""
-            }}
-            className="text-xs"
+        <div className="space-y-1">
+          <p className="text-xs text-muted-foreground">Invoice</p>
+          <AttachInvoiceButton
+            files={initialFiles}
+            multiple
+            onAdd={(picked) => setInitialFiles((files) => [...files, ...picked])}
+            onRemove={(index) => setInitialFiles((files) => files.filter((_, i) => i !== index))}
           />
         </div>
       </FormSection>
@@ -1027,24 +1022,21 @@ export function CatalogNewPackage({
           />
           Requires booking approval
         </label>
-        <label className="flex items-center gap-2 text-sm sm:col-span-2">
+        <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={featured} onChange={(e) => setFeatured(e.target.checked)} />
           Featured
         </label>
-        <label className="flex items-start gap-2 text-sm sm:col-span-2">
+        <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"
-            checked={isHidden}
-            onChange={(e) => setIsHidden(e.target.checked)}
-            className="mt-0.5"
+            checked={liveOnPortal}
+            onChange={(e) => setLiveOnPortal(e.target.checked)}
           />
-          <span>
-            Hidden on portal
-            <span className="block text-[11px] text-muted-foreground/80">
-              Keep this product off the agent portal and website. Use this for internal stock such as parking passes.
-            </span>
-          </span>
+          Live on portal
         </label>
+        <p className="-mt-2 text-[11px] leading-relaxed text-muted-foreground sm:col-span-2">
+          Untick Live on portal to keep this product in the CRM without listing it for agents.
+        </p>
         <div className="sm:col-span-2 space-y-1">
           <CatalogImageField
             label="Primary image"

@@ -10,7 +10,6 @@ import type { LinkedDayPackageOverview } from "@/lib/admin/linked-day-package-ov
 import { adminCatalogProductTitleFromPackage } from "@/lib/admin/catalog-product-title"
 import type { PackageDealSaleRow } from "@/lib/crm/deal-types"
 import type { AdminOrderListRow } from "@/lib/orders/queries"
-import type { FulfilmentBlockWithUsage } from "@/lib/admin/fulfilment-blocks"
 import type { PurchaseOrderRow } from "@/lib/admin/purchase-orders"
 import { adminPackagePath, type AdminPackageTab } from "@/lib/admin/package-link"
 import { PackageAdminPanel } from "@/components/admin/package-admin-panel"
@@ -28,7 +27,6 @@ const TABS: { id: AdminPackageTab; label: string }[] = [
   { id: "details", label: "Details" },
   { id: "guest-list", label: "Guest list" },
   { id: "inventory", label: "Inventory & cost" },
-  { id: "visibility", label: "Visibility" },
   { id: "orders", label: "Orders" },
 ]
 
@@ -89,7 +87,6 @@ export function PackageDetailClient({
   linkedShellPackages = [],
   linkedDayOverview,
   purchaseOrders = [],
-  fulfilmentBlocks = [],
   guestList = EMPTY_GUEST_LIST,
   canManageGuests = false,
   initialTab = "details",
@@ -102,7 +99,6 @@ export function PackageDetailClient({
   linkedShellPackages?: LinkedInventoryShellPackage[]
   linkedDayOverview?: LinkedDayPackageOverview
   purchaseOrders?: PurchaseOrderRow[]
-  fulfilmentBlocks?: FulfilmentBlockWithUsage[]
   guestList?: PackageGuestListData
   canManageGuests?: boolean
   initialTab?: AdminPackageTab
@@ -220,15 +216,7 @@ export function PackageDetailClient({
             linkedDayOverview={linkedDayOverview}
             section="inventory"
             purchaseOrders={purchaseOrders}
-            fulfilmentBlocks={fulfilmentBlocks}
             onInventoryChanged={refreshInventory}
-          />
-        ) : activeTab === "visibility" ? (
-          <PackageAdminPanel
-            initial={livePkg}
-            races={races}
-            linkedPackages={liveLinkedPackages}
-            section="visibility"
           />
         ) : activeTab === "guest-list" ? (
           <PackageGuestList

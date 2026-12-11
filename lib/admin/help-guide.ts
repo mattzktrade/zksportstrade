@@ -887,8 +887,7 @@ export const HELP_TOPICS: HelpTopic[] = [
           "Create the Event if it does not exist (include the year, for example 2026).",
           "Create the product under that event with name, price, and description.",
           "Add purchased stock so Available is not zero.",
-          "Tick Live on agent portal if trade partners should see it.",
-          "Tick Live on website only if it should appear on zk-sports.com. Ask first if you are unsure.",
+          "Tick Live on portal on the product details page if trade partners should see it.",
         ],
       },
       {

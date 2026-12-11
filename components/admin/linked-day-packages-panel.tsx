@@ -124,9 +124,6 @@ function QuickAddDialog({
   const [name, setName] = useState(defaultName)
   const [tradePrice, setTradePrice] = useState("")
   const [isEnquiry, setIsEnquiry] = useState(false)
-  const [sellOnWix, setSellOnWix] = useState(false)
-  const [wixMultiplier, setWixMultiplier] = useState("")
-  const [wixManualPrice, setWixManualPrice] = useState("")
   useEscapeToClose(true, onClose)
 
   function submit() {
@@ -149,29 +146,6 @@ function QuickAddDialog({
         return
       }
       price = n
-    }
-
-    let mult: number | null = null
-    if (sellOnWix && wixMultiplier.trim() !== "") {
-      const n = Number(wixMultiplier)
-      if (!Number.isFinite(n) || n <= 0) {
-        toast.error("Website price multiplier must be a positive number (e.g. 1.1).")
-        return
-      }
-      mult = n
-    }
-    let manualWix: number | null = null
-    if (sellOnWix && wixManualPrice.trim() !== "") {
-      const n = Number(wixManualPrice)
-      if (!Number.isFinite(n) || n < 0) {
-        toast.error("Manual website price must be zero or a positive number.")
-        return
-      }
-      manualWix = n
-    }
-    if (sellOnWix && !isEnquiry && price == null && manualWix == null) {
-      toast.error("Sell on the website needs a trade price or a manual website price.")
-      return
     }
 
     start(async () => {
@@ -198,9 +172,6 @@ function QuickAddDialog({
         featured: false,
         sort_order: 100,
         brochure_url: preset.brochure_url,
-        sell_on_wix: sellOnWix,
-        retail_price_multiplier: mult,
-        wix_retail_price: manualWix,
         // Linked inventory: stock lives on the 3-day parent and is seeded from siblings in
         // createPackage — do NOT set an initial qty here.
         initial_qty_available: 0,
@@ -270,56 +241,12 @@ function QuickAddDialog({
                 <input
                   type="checkbox"
                   checked={isEnquiry}
-                  onChange={(e) => {
-                    setIsEnquiry(e.target.checked)
-                    if (e.target.checked) {
-                      setSellOnWix(false)
-                      setWixMultiplier("")
-                      setWixManualPrice("")
-                    }
-                  }}
+                  onChange={(e) => setIsEnquiry(e.target.checked)}
                 />
                 Enquiry package
               </label>
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={sellOnWix}
-                  onChange={(e) => setSellOnWix(e.target.checked)}
-                  disabled={isEnquiry}
-                />
-                Sell on website
-              </label>
             </div>
           </div>
-
-          {sellOnWix && !isEnquiry ? (
-            <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-3">
-              <p className="text-[11px] text-muted-foreground leading-relaxed">
-                Sets website visibility and price in the CRM. It is not sent to an external store.
-              </p>
-              <div className="grid grid-cols-2 gap-3">
-                <label className="block text-xs text-muted-foreground">
-                  Website multiplier
-                  <input
-                    value={wixMultiplier}
-                    onChange={(e) => setWixMultiplier(e.target.value)}
-                    placeholder="Default 1.10"
-                    className="mt-1.5 w-full px-3 py-2 rounded-lg border border-border bg-background text-sm"
-                  />
-                </label>
-                <label className="block text-xs text-muted-foreground">
-                  Manual website price
-                  <input
-                    value={wixManualPrice}
-                    onChange={(e) => setWixManualPrice(e.target.value)}
-                    placeholder="Optional"
-                    className="mt-1.5 w-full px-3 py-2 rounded-lg border border-border bg-background text-sm"
-                  />
-                </label>
-              </div>
-            </div>
-          ) : null}
 
           <div className="rounded-md border border-dashed border-border bg-muted/20 p-3 text-[11px] text-muted-foreground space-y-1">
             <p>

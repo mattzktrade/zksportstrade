@@ -11,7 +11,6 @@ import { getLinkedDayPackageOverview } from "@/lib/admin/linked-day-package-over
 import { getDealsForPackages } from "@/lib/crm/deals"
 import { getOrdersForPackages } from "@/lib/orders/queries"
 import { getPurchaseOrdersForPackages } from "@/lib/admin/purchase-orders"
-import { getFulfilmentBlocksWithUsage } from "@/lib/admin/fulfilment-blocks"
 import { parseAdminPackageTab } from "@/lib/admin/package-link"
 import { getPackageGuestList } from "@/lib/admin/package-guest-list"
 import { hasCmsPermission } from "@/lib/auth/permissions"
@@ -53,13 +52,12 @@ async function PackageDetailBody({ params, searchParams }: Props) {
       : [decodedId]
   const groupId = initialPkg.inventory_group_id?.trim() || null
 
-  const [races, orders, deals, initialPurchaseOrders, fulfilmentBlocks, linkedPackages] =
+  const [races, orders, deals, initialPurchaseOrders, linkedPackages] =
     await Promise.all([
       getAdminRaceOptions(),
       getOrdersForPackages(linkedSalePackageIds),
       getDealsForPackages(linkedSalePackageIds),
       getPurchaseOrdersForPackages(linkedSalePackageIds),
-      getFulfilmentBlocksWithUsage(decodedId),
       groupId ? getLinkedInventoryPackages(groupId) : Promise.resolve([]),
     ])
 
@@ -89,7 +87,6 @@ async function PackageDetailBody({ params, searchParams }: Props) {
         linkedPackages={linkedPackages}
         linkedDayOverview={linkedDayOverview}
         purchaseOrders={purchaseOrders}
-        fulfilmentBlocks={fulfilmentBlocks}
         guestList={guestList}
         canManageGuests={hasCmsPermission(profile, "operations.manage")}
         initialTab={initialTab}

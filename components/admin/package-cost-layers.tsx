@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react"
+import { useEffect, useMemo, useState, useTransition } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
@@ -14,8 +14,8 @@ import {
   uploadPurchaseOrderDocument,
 } from "@/app/(admin)/actions"
 import type { CostLayerRow } from "@/lib/admin/cost-layers"
-import type { FulfilmentBlockRow } from "@/lib/admin/fulfilment-blocks"
 import type { PurchaseOrderRow } from "@/lib/admin/purchase-orders"
+import { AttachInvoiceButton } from "@/components/admin/attach-invoice-button"
 import type { LinkedInventoryPackage, LinkedInventoryShellPackage } from "@/lib/admin/linked-inventory"
 import type { PackageSalesBreakdown } from "@/lib/admin/package-sales-breakdown"
 import {
@@ -60,8 +60,6 @@ type Props = {
   qtyAvailable?: number
   /** All purchase orders (any supplier) — layer can pick one, supplier auto-fills. */
   purchaseOrders?: PurchaseOrderRow[]
-  /** Fulfilment blocks scoped to this package. */
-  fulfilmentBlocks?: FulfilmentBlockRow[]
   /** Closed-won deal quantities assigned to each cost layer. */
   fulfilmentSoldByLayer?: Record<string, number>
   /** Refetch package inventory into parent state (preferred over router.refresh alone). */
@@ -115,24 +113,19 @@ export function PackageCostLayers({
   stockTotal,
   qtyAvailable = 0,
   purchaseOrders = [],
-  fulfilmentBlocks = [],
   fulfilmentSoldByLayer,
   onInventoryChanged,
 }: Props) {
   const router = useRouter()
   const [pending, start] = useTransition()
-  const addFileRef = useRef<HTMLInputElement | null>(null)
-  const editFileRef = useRef<HTMLInputElement | null>(null)
   const [addOpen, setAddOpen] = useState(false)
   const [addQty, setAddQty] = useState("")
   const [addCost, setAddCost] = useState("")
   const [addNote, setAddNote] = useState("")
   const [addSupplierAccountId, setAddSupplierAccountId] = useState("")
-  const [addPoNumber, setAddPoNumber] = useState("")
-  const [addPoIssuedAt, setAddPoIssuedAt] = useState("")
   const [addGuestDetailsDeadline, setAddGuestDetailsDeadline] = useState("")
-  const [addTicketsReceivedAt, setAddTicketsReceivedAt] = useState("")
-  const [addDate, setAddDate] = useState("")
+  const [addPaymentDueDate, setAddPaymentDueDate] = useState("")
+  const [addInvoice, setAddInvoice] = useState<File | null>(null)
 
   async function refreshInventoryUi() {
     if (onInventoryChanged) {
@@ -141,7 +134,6 @@ export function PackageCostLayers({
     }
     router.refresh()
   }
-  const [addFulfilmentBlockId, setAddFulfilmentBlockId] = useState("")
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editCost, setEditCost] = useState("")
   const [editNote, setEditNote] = useState("")
@@ -150,22 +142,19 @@ export function PackageCostLayers({
   const [editPoIssuedAt, setEditPoIssuedAt] = useState("")
   const [editGuestDetailsDeadline, setEditGuestDetailsDeadline] = useState("")
   const [editTicketsReceivedAt, setEditTicketsReceivedAt] = useState("")
+  const [editPaymentDueDate, setEditPaymentDueDate] = useState("")
   const [editDate, setEditDate] = useState("")
   const [editQty, setEditQty] = useState("")
   const [editCascade, setEditCascade] = useState(true)
-  const [editFulfilmentBlockId, setEditFulfilmentBlockId] = useState("")
+  const [editInvoice, setEditInvoice] = useState<File | null>(null)
   const [orphanEditing, setOrphanEditing] = useState(false)
   const [orphanQty, setOrphanQty] = useState("")
   const [orphanConvert, setOrphanConvert] = useState(false)
   const [orphanSupplierAccountId, setOrphanSupplierAccountId] = useState("")
   const [orphanCost, setOrphanCost] = useState("0")
   const [orphanNote, setOrphanNote] = useState("")
-  const [orphanDate, setOrphanDate] = useState("")
-  const [orphanPoNumber, setOrphanPoNumber] = useState("")
-  const [orphanPoIssuedAt, setOrphanPoIssuedAt] = useState("")
   const [orphanGuestDetailsDeadline, setOrphanGuestDetailsDeadline] = useState("")
-  const [orphanTicketsReceivedAt, setOrphanTicketsReceivedAt] = useState("")
-  const [orphanBlockId, setOrphanBlockId] = useState("")
+  const [orphanPaymentDueDate, setOrphanPaymentDueDate] = useState("")
 
   const [companies, setCompanies] = useState<CrmCompanyOption[]>([])
 
@@ -302,10 +291,6 @@ export function PackageCostLayers({
     () => new Map(purchaseOrders.map((po) => [po.id, po])),
     [purchaseOrders],
   )
-  const blockById = useMemo(
-    () => new Map(fulfilmentBlocks.map((b) => [b.id, b])),
-    [fulfilmentBlocks],
-  )
   const { totalRemaining, totalCostBasis, weightedCost } = useMemo(() => {
     let units = 0
     let cost = 0
@@ -398,13 +383,9 @@ export function PackageCostLayers({
     setAddCost("")
     setAddNote("")
     setAddSupplierAccountId("")
-    setAddPoNumber("")
-    setAddPoIssuedAt("")
     setAddGuestDetailsDeadline("")
-    setAddTicketsReceivedAt("")
-    setAddDate("")
-    setAddFulfilmentBlockId("")
-    if (addFileRef.current) addFileRef.current.value = ""
+    setAddPaymentDueDate("")
+    setAddInvoice(null)
   }
 
   function submitAdd() {
@@ -428,15 +409,10 @@ export function PackageCostLayers({
       fd.set("quantity", String(q))
       fd.set("unitCost", String(c))
       fd.set("supplierAccountId", addSupplierAccountId)
-      if (addPoNumber.trim()) fd.set("poNumber", addPoNumber.trim())
-      if (addPoIssuedAt.trim()) fd.set("poIssuedAt", addPoIssuedAt.trim())
       if (addGuestDetailsDeadline.trim()) fd.set("guestDetailsDeadline", addGuestDetailsDeadline.trim())
-      if (addTicketsReceivedAt.trim()) fd.set("ticketsReceivedAt", addTicketsReceivedAt.trim())
+      if (addPaymentDueDate.trim()) fd.set("paymentDueDate", addPaymentDueDate.trim())
       if (addNote.trim()) fd.set("note", addNote.trim())
-      if (addDate.trim()) fd.set("receivedAt", addDate.trim())
-      if (addFulfilmentBlockId.trim()) fd.set("fulfilmentBlockId", addFulfilmentBlockId.trim())
-      const file = addFileRef.current?.files?.[0]
-      if (file && file.size > 0) fd.set("file", file)
+      if (addInvoice && addInvoice.size > 0) fd.set("file", addInvoice)
 
       const res = await addStockPurchaseLayer(fd)
       if (!res.ok) {
@@ -460,11 +436,11 @@ export function PackageCostLayers({
     setEditPoIssuedAt(linkedPo?.issued_at ?? "")
     setEditGuestDetailsDeadline(linkedPo?.guest_details_deadline ?? "")
     setEditTicketsReceivedAt(linkedPo?.tickets_received_at ?? "")
+    setEditPaymentDueDate(linkedPo?.payment_due_date ?? "")
     setEditDate(formatDateInput(layer.received_at))
     setEditQty(String(layer.quantity))
     setEditCascade(true)
-    setEditFulfilmentBlockId(layer.fulfilment_block_id ?? "")
-    if (editFileRef.current) editFileRef.current.value = ""
+    setEditInvoice(null)
   }
 
   function submitEdit(layer: CostLayerRow) {
@@ -487,8 +463,6 @@ export function PackageCostLayers({
       toast.error(`Quantity cannot be less than ${consumed} (units already sold from this layer).`)
       return
     }
-    const nextBlockId = editFulfilmentBlockId.trim() || null
-    const blockChanged = (layer.fulfilment_block_id ?? null) !== nextBlockId
     start(async () => {
       if (newQty !== layer.quantity) {
         const qtyRes = await updateCostLayerQuantity({
@@ -513,13 +487,13 @@ export function PackageCostLayers({
         purchaseOrderIssuedAt: editPoIssuedAt.trim() || null,
         purchaseOrderGuestDetailsDeadline: editGuestDetailsDeadline.trim() || null,
         purchaseOrderTicketsReceivedAt: editTicketsReceivedAt.trim() || null,
-        fulfilmentBlockId: blockChanged ? nextBlockId : undefined,
+        purchaseOrderPaymentDueDate: editPaymentDueDate.trim() || null,
       })
       if (!res.ok) {
         toast.error(res.message)
         return
       }
-      const file = editFileRef.current?.files?.[0]
+      const file = editInvoice
       if (file && file.size > 0) {
         const purchaseOrderId = res.purchaseOrderId ?? layer.purchase_order_id
         if (!purchaseOrderId) {
@@ -576,12 +550,8 @@ export function PackageCostLayers({
     setOrphanSupplierAccountId("")
     setOrphanCost("0")
     setOrphanNote("")
-    setOrphanDate("")
-    setOrphanPoNumber("")
-    setOrphanPoIssuedAt("")
     setOrphanGuestDetailsDeadline("")
-    setOrphanTicketsReceivedAt("")
-    setOrphanBlockId("")
+    setOrphanPaymentDueDate("")
   }
 
   function submitOrphanEdit() {
@@ -614,12 +584,8 @@ export function PackageCostLayers({
               supplierAccountId: orphanSupplierAccountId,
               unitCost: Number(orphanCost),
               note: orphanNote.trim() || null,
-              poNumber: orphanPoNumber.trim() || null,
-              poIssuedAt: orphanPoIssuedAt.trim() || null,
               guestDetailsDeadline: orphanGuestDetailsDeadline.trim() || null,
-              ticketsReceivedAt: orphanTicketsReceivedAt.trim() || null,
-              receivedAt: orphanDate.trim() || null,
-              fulfilmentBlockId: orphanBlockId.trim() || null,
+              paymentDueDate: orphanPaymentDueDate.trim() || null,
             }
           : null,
       })
@@ -795,9 +761,9 @@ export function PackageCostLayers({
           <p className="text-[10px] text-muted-foreground">
             Sold is portal, website, and signed offline deals (including unpaid). Left follows
             those held units so it matches Sellable. Price sent and unsigned deals do not reduce
-            Sellable — use a hold if the client asks you to keep stock. Deadline is when guest
-            names and headshot photos are due to the supplier. Tickets received is when the
-            supplier delivered the tickets.
+            Sellable — use a hold if the client asks you to keep stock. Client deadline is when
+            guest names and headshot photos are due to the supplier. Payment due is when the
+            supplier invoice should be paid.
           </p>
         )}
         <div className="rounded-lg border border-border overflow-x-auto">
@@ -814,7 +780,13 @@ export function PackageCostLayers({
                 className="px-3 py-2 font-medium whitespace-nowrap"
                 title="When guest names and headshot photos are due to the supplier"
               >
-                Deadline
+                Client deadline
+              </th>
+              <th
+                className="px-3 py-2 font-medium whitespace-nowrap"
+                title="When the supplier invoice is due to be paid"
+              >
+                Payment due
               </th>
               <th
                 className="px-3 py-2 font-medium whitespace-nowrap"
@@ -822,7 +794,6 @@ export function PackageCostLayers({
               >
                 Tickets received
               </th>
-              <th className="px-3 py-2 font-medium">Block</th>
               <th className="px-3 py-2 font-medium">Note</th>
               <th className="px-3 py-2 font-medium min-w-[11rem]" />
             </tr>
@@ -837,19 +808,7 @@ export function PackageCostLayers({
             ) : null}
             {hasOrphanStock ? (
               <tr className="border-t border-border align-top bg-amber-50/40 dark:bg-amber-950/20">
-                <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
-                  {orphanEditing ? (
-                    <input
-                      type="date"
-                      value={orphanDate}
-                      onChange={(e) => setOrphanDate(e.target.value)}
-                      disabled={!orphanConvert || pending}
-                      className="px-2 py-1 rounded border border-border bg-background text-xs disabled:opacity-50"
-                    />
-                  ) : (
-                    "—"
-                  )}
-                </td>
+                <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">—</td>
                 <td className="px-3 py-2 text-right tabular-nums">
                   {orphanEditing ? (
                     <input
@@ -890,20 +849,6 @@ export function PackageCostLayers({
                         disabled={pending}
                         className="px-2 py-1 rounded text-xs"
                       />
-                      <input
-                        value={orphanPoNumber}
-                        onChange={(e) => setOrphanPoNumber(e.target.value)}
-                        placeholder="Leave blank to auto-generate"
-                        disabled={pending}
-                        className="w-full px-2 py-1 rounded border border-border bg-background text-xs"
-                      />
-                      <input
-                        type="date"
-                        value={orphanPoIssuedAt}
-                        onChange={(e) => setOrphanPoIssuedAt(e.target.value)}
-                        disabled={pending}
-                        className="w-full px-2 py-1 rounded border border-border bg-background text-xs"
-                      />
                     </div>
                   ) : (
                     <span className="italic text-amber-800/90 dark:text-amber-200/90">Untracked stock</span>
@@ -926,8 +871,8 @@ export function PackageCostLayers({
                   {orphanEditing && orphanConvert ? (
                     <input
                       type="date"
-                      value={orphanTicketsReceivedAt}
-                      onChange={(e) => setOrphanTicketsReceivedAt(e.target.value)}
+                      value={orphanPaymentDueDate}
+                      onChange={(e) => setOrphanPaymentDueDate(e.target.value)}
                       disabled={pending}
                       className="w-full min-w-[8.5rem] px-2 py-1 rounded border border-border bg-background text-xs"
                     />
@@ -935,24 +880,8 @@ export function PackageCostLayers({
                     <span className="text-muted-foreground/60">—</span>
                   )}
                 </td>
-                <td className="px-3 py-2 text-muted-foreground">
-                  {orphanEditing && orphanConvert && fulfilmentBlocks.length > 0 ? (
-                    <select
-                      value={orphanBlockId}
-                      onChange={(e) => setOrphanBlockId(e.target.value)}
-                      disabled={pending}
-                      className="w-full px-2 py-1 rounded border border-border bg-background text-xs"
-                    >
-                      <option value="">— no block —</option>
-                      {fulfilmentBlocks.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.name}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <span className="text-muted-foreground/60">—</span>
-                  )}
+                <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
+                  <span className="text-muted-foreground/60">—</span>
                 </td>
                 <td className="px-3 py-2 text-muted-foreground">
                   {orphanEditing ? (
@@ -1039,7 +968,6 @@ export function PackageCostLayers({
                   Math.floor(leftByLayerId.get(layer.id) ?? layer.quantity - attributedSold),
                 )
                 const linkedPo = layer.purchase_order_id ? purchaseOrderById.get(layer.purchase_order_id) : null
-                const linkedBlock = layer.fulfilment_block_id ? blockById.get(layer.fulfilment_block_id) : null
                 return (
                   <tr key={layer.id} className="border-t border-border align-top">
                     <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
@@ -1117,15 +1045,12 @@ export function PackageCostLayers({
                             onChange={(e) => setEditPoIssuedAt(e.target.value)}
                             className="w-full px-2 py-1 rounded border border-border bg-background text-xs"
                           />
-                          <label className="block text-[10px] text-muted-foreground">
-                            Attach contract / invoice
-                            <input
-                              ref={editFileRef}
-                              type="file"
-                              accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png,image/webp"
-                              className="mt-1 block w-full text-[10px]"
-                            />
-                          </label>
+                          <AttachInvoiceButton
+                            compact
+                            files={editInvoice ? [editInvoice] : []}
+                            onAdd={(picked) => setEditInvoice(picked[0] ?? null)}
+                            onRemove={() => setEditInvoice(null)}
+                          />
                           {layer.purchase_order_id ? (
                             <Link
                               href={`/admin/purchase-orders?po=${encodeURIComponent(layer.purchase_order_id)}`}
@@ -1179,6 +1104,20 @@ export function PackageCostLayers({
                       {editing ? (
                         <input
                           type="date"
+                          value={editPaymentDueDate}
+                          onChange={(e) => setEditPaymentDueDate(e.target.value)}
+                          className="w-full min-w-[8.5rem] px-2 py-1 rounded border border-border bg-background text-xs"
+                        />
+                      ) : linkedPo?.payment_due_date ? (
+                        formatDisplayDate(linkedPo.payment_due_date)
+                      ) : (
+                        <span className="text-muted-foreground/60">—</span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
+                      {editing ? (
+                        <input
+                          type="date"
                           value={editTicketsReceivedAt}
                           onChange={(e) => setEditTicketsReceivedAt(e.target.value)}
                           className="w-full min-w-[8.5rem] px-2 py-1 rounded border border-border bg-background text-xs"
@@ -1187,32 +1126,6 @@ export function PackageCostLayers({
                         formatDisplayDate(linkedPo.tickets_received_at)
                       ) : (
                         <span className="text-muted-foreground/60">—</span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 text-muted-foreground">
-                      {editing ? (
-                        fulfilmentBlocks.length > 0 ? (
-                          <select
-                            value={editFulfilmentBlockId}
-                            onChange={(e) => setEditFulfilmentBlockId(e.target.value)}
-                            className="w-full px-2 py-1 rounded border border-border bg-background text-xs"
-                          >
-                            <option value="">— no block —</option>
-                            {fulfilmentBlocks.map((b) => (
-                              <option key={b.id} value={b.id}>
-                                {b.name}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <span className="text-[10px] text-muted-foreground/70 italic">
-                            Add blocks below
-                          </span>
-                        )
-                      ) : (
-                        <span className={linkedBlock ? "" : "text-muted-foreground/60"}>
-                          {linkedBlock?.name ?? "—"}
-                        </span>
                       )}
                     </td>
                     <td className="px-3 py-2 text-muted-foreground">
@@ -1335,9 +1248,8 @@ export function PackageCostLayers({
                 Purchase order
               </p>
               <p className="text-[11px] text-muted-foreground leading-relaxed -mt-1">
-                A purchase order number is generated automatically and linked here. Open it on Purchase
-                orders to add the contract, invoice, and other details. Re-use an existing PO number
-                only if this stock is from the same contract.
+                A purchase order is created automatically. Attach the supplier invoice here if you
+                have it. Extra notes can go on the purchase order.
               </p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block text-xs text-muted-foreground sm:col-span-2">
@@ -1351,25 +1263,7 @@ export function PackageCostLayers({
                   </div>
                 </label>
                 <label className="block text-xs text-muted-foreground">
-                  Existing PO number (optional)
-                  <input
-                    value={addPoNumber}
-                    onChange={(e) => setAddPoNumber(e.target.value)}
-                    placeholder="Leave blank to generate a new PO"
-                    className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-background text-sm"
-                  />
-                </label>
-                <label className="block text-xs text-muted-foreground">
-                  PO date (optional)
-                  <input
-                    type="date"
-                    value={addPoIssuedAt}
-                    onChange={(e) => setAddPoIssuedAt(e.target.value)}
-                    className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-background text-sm"
-                  />
-                </label>
-                <label className="block text-xs text-muted-foreground">
-                  Deadline (optional)
+                  Client deadline
                   <input
                     type="date"
                     value={addGuestDetailsDeadline}
@@ -1381,26 +1275,25 @@ export function PackageCostLayers({
                   </span>
                 </label>
                 <label className="block text-xs text-muted-foreground">
-                  Tickets received (optional)
+                  Payment due date
                   <input
                     type="date"
-                    value={addTicketsReceivedAt}
-                    onChange={(e) => setAddTicketsReceivedAt(e.target.value)}
+                    value={addPaymentDueDate}
+                    onChange={(e) => setAddPaymentDueDate(e.target.value)}
                     className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-background text-sm"
                   />
                   <span className="mt-1 block text-[10px] leading-relaxed">
-                    When the supplier delivered the tickets, if applicable.
+                    When this supplier invoice is due to be paid.
                   </span>
                 </label>
-                <label className="block text-xs text-muted-foreground sm:col-span-2">
-                  Attach contract / invoice (optional)
-                  <input
-                    ref={addFileRef}
-                    type="file"
-                    accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png,image/webp"
-                    className="mt-1 block w-full text-xs"
+                <div className="sm:col-span-2 space-y-1">
+                  <p className="text-xs text-muted-foreground">Invoice</p>
+                  <AttachInvoiceButton
+                    files={addInvoice ? [addInvoice] : []}
+                    onAdd={(picked) => setAddInvoice(picked[0] ?? null)}
+                    onRemove={() => setAddInvoice(null)}
                   />
-                </label>
+                </div>
               </div>
             </div>
             <div className="rounded-lg border border-border p-3 space-y-3">
@@ -1425,36 +1318,6 @@ export function PackageCostLayers({
                     placeholder="e.g. 2500"
                     className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-background text-sm"
                   />
-                </label>
-                <label className="block text-xs text-muted-foreground">
-                  Received date (optional)
-                  <input
-                    type="date"
-                    value={addDate}
-                    onChange={(e) => setAddDate(e.target.value)}
-                    className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-background text-sm"
-                  />
-                </label>
-                <label className="block text-xs text-muted-foreground">
-                  Fulfilment block (optional)
-                  {fulfilmentBlocks.length > 0 ? (
-                    <select
-                      value={addFulfilmentBlockId}
-                      onChange={(e) => setAddFulfilmentBlockId(e.target.value)}
-                      className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-background text-sm"
-                    >
-                      <option value="">— no block —</option>
-                      {fulfilmentBlocks.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.name}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <div className="mt-1 text-[11px] text-muted-foreground/80 leading-relaxed">
-                      Add fulfilment blocks below to group stock by suite / area.
-                    </div>
-                  )}
                 </label>
                 <label className="block text-xs text-muted-foreground sm:col-span-2">
                   Note (optional)

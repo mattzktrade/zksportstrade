@@ -17,7 +17,6 @@ import type { LinkedDayPackageOverview } from "@/lib/admin/linked-day-package-ov
 import { adminRaceLabel } from "@/lib/admin/race-label"
 import { cn } from "@/lib/utils"
 import { PackageCostLayers } from "@/components/admin/package-cost-layers"
-import { PackageIntegrationPanel } from "@/components/admin/package-integration-panel"
 import { PackageBrochureActions } from "@/components/admin/package-brochure-actions"
 import { PackageGuestGuidePanel } from "@/components/admin/package-guest-guide-panel"
 import { CatalogImageField } from "@/components/admin/catalog-image-field"
@@ -26,8 +25,6 @@ import { PackageFaqFields } from "@/components/admin/package-faq-fields"
 import { mergePackageFaqs, parsePackageFaqs, suggestedPackageFaqs, type PackageFaqSource } from "@/lib/catalog/package-faqs"
 import { LinkedDayInventoryToolbar } from "@/components/admin/linked-day-packages-panel"
 import { LinkSharedInventoryPanel } from "@/components/admin/link-shared-inventory-panel"
-import { FulfilmentBlocksPanel } from "@/components/admin/fulfilment-blocks-panel"
-import type { FulfilmentBlockWithUsage } from "@/lib/admin/fulfilment-blocks"
 import type { PurchaseOrderRow } from "@/lib/admin/purchase-orders"
 import {
   commitmentSellable,
@@ -43,8 +40,7 @@ import {
 } from "@/lib/catalog/inventory-group"
 import { PACKAGE_DURATION_OPTIONS, packageDurationLabel } from "@/lib/catalog/package-duration"
 import { packageEventDefaultsFromRace } from "@/lib/catalog/race-circuit"
-import { TICKETING_MODES } from "@/lib/tickets/types"
-import { parseTicketingMode, ticketingModeLabel } from "@/lib/tickets/model"
+import { parseTicketingMode, ticketingModeLabel, ticketingModesForSelect } from "@/lib/tickets/model"
 
 function linesToList(s: string): string[] {
   return s
@@ -174,7 +170,7 @@ function faqSource(input: {
   }
 }
 
-export type PackageAdminPanelSection = "all" | "details" | "inventory" | "visibility" | "integrations"
+export type PackageAdminPanelSection = "all" | "details" | "inventory"
 
 export function PackageAdminPanel({
   initial,
@@ -185,7 +181,6 @@ export function PackageAdminPanel({
   onDeleted,
   section = "all",
   purchaseOrders = [],
-  fulfilmentBlocks = [],
   onInventoryChanged,
 }: {
   initial: AdminPackageRow
@@ -199,8 +194,6 @@ export function PackageAdminPanel({
   section?: PackageAdminPanelSection
   /** All portal purchase orders — layer editor uses these to link a PO to a cost layer. */
   purchaseOrders?: PurchaseOrderRow[]
-  /** Fulfilment blocks for this package (with usage counts). */
-  fulfilmentBlocks?: FulfilmentBlockWithUsage[]
   /** Refetch inventory after cost-layer mutations. */
   onInventoryChanged?: () => Promise<void> | void
 }) {
@@ -239,7 +232,9 @@ export function PackageAdminPanel({
     initial.requires_booking_approval ?? false,
   )
   const [featured, setFeatured] = useState(initial.featured)
-  const [isHidden, setIsHidden] = useState(initial.is_hidden)
+  const [isHidden, setIsHidden] = useState(
+    initial.is_hidden === true || initial.sell_on_trade_portal === false,
+  )
   const [brochureUrl, setBrochureUrl] = useState(typeof initial.brochure_url === "string" ? initial.brochure_url : "")
   const [zkBrochureUrl, setZkBrochureUrl] = useState(
     typeof initial.zk_brochure_url === "string" ? initial.zk_brochure_url : "",
@@ -285,7 +280,7 @@ export function PackageAdminPanel({
     setIsEnquiry(initial.is_enquiry)
     setRequiresBookingApproval(initial.requires_booking_approval ?? false)
     setFeatured(initial.featured)
-    setIsHidden(initial.is_hidden)
+    setIsHidden(initial.is_hidden === true || initial.sell_on_trade_portal === false)
     setBrochureUrl(typeof initial.brochure_url === "string" ? initial.brochure_url : "")
     setZkBrochureUrl(typeof initial.zk_brochure_url === "string" ? initial.zk_brochure_url : "")
     setGuestGuideUrl(typeof initial.guest_guide_url === "string" ? initial.guest_guide_url : "")
@@ -428,7 +423,6 @@ export function PackageAdminPanel({
 
   const showDetails = section === "all" || section === "details"
   const showInventory = section === "all" || section === "inventory"
-  const showIntegrations = section === "all" || section === "visibility" || section === "integrations"
   const salePrice = section === "inventory" || section === "all" ? initial.trade_price : parsePrice()
   const qtyAvailable = initial.inventory?.qty_available ?? 0
   const reservedQty = Math.max(0, Math.floor(Number(initial.canonical_availability?.reserved) || 0))
@@ -621,7 +615,7 @@ export function PackageAdminPanel({
               onChange={(e) => setTicketingMode(parseTicketingMode(e.target.value) ?? "supplier_direct")}
               className="mt-1.5 w-full px-3 py-2 rounded-lg border border-border bg-background text-sm"
             >
-              {TICKETING_MODES.map((mode) => (
+              {ticketingModesForSelect(ticketingMode).map((mode) => (
                 <option key={mode} value={mode}>
                   {ticketingModeLabel(mode)}
                 </option>
@@ -673,7 +667,18 @@ export function PackageAdminPanel({
               <input type="checkbox" checked={featured} onChange={(e) => setFeatured(e.target.checked)} />
               Featured
             </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={!isHidden}
+                onChange={(e) => setIsHidden(!e.target.checked)}
+              />
+              Live on portal
+            </label>
           </div>
+          <p className="-mt-2 text-[11px] leading-relaxed text-muted-foreground sm:col-span-2">
+            Untick Live on portal to keep this product in the CRM without listing it for agents.
+          </p>
           <DetailSection
             title="Event"
             summary={[circuit.trim(), dateRange.trim() || eventDate.trim()].filter(Boolean).join(" · ") || "Venue and dates"}
@@ -937,12 +942,6 @@ export function PackageAdminPanel({
       </div>
       ) : null}
 
-      {showIntegrations ? (
-        <div className={cn(showDetails && section === "all" && "border-t border-border pt-6")}>
-          <PackageIntegrationPanel initial={initial} compact={section === "all"} />
-        </div>
-      ) : null}
-
       {showInventory ? (
       <div className={cn("space-y-4 min-w-0", showDetails && "border-t border-border pt-6")}>
         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Inventory & cost</p>
@@ -1091,7 +1090,6 @@ export function PackageAdminPanel({
               stockTotal={stockDisplay}
               qtyAvailable={qtyAvailable}
               purchaseOrders={purchaseOrders}
-              fulfilmentBlocks={fulfilmentBlocks}
               fulfilmentSoldByLayer={{
                 ...(initial.fulfilment_sold_by_layer ?? {}),
                 ...linkedPackages.reduce<Record<string, number>>((acc, p) => {
@@ -1101,9 +1099,6 @@ export function PackageAdminPanel({
               }}
               onInventoryChanged={onInventoryChanged}
             />
-            <div className="border-t border-border pt-4">
-              <FulfilmentBlocksPanel packageId={initial.id} blocks={fulfilmentBlocks} />
-            </div>
           </>
         )}
       </div>

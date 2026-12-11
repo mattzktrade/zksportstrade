@@ -16,8 +16,8 @@ import {
   sendBookingTickets,
   type TicketBoardRow,
 } from "@/app/(admin)/admin/operations/ticket-actions"
-import { TICKETING_MODES, type TicketingMode } from "@/lib/tickets/types"
-import { ticketingModeLabel } from "@/lib/tickets/model"
+import type { TicketingMode } from "@/lib/tickets/types"
+import { ticketingModeLabel, ticketingModesForSelect } from "@/lib/tickets/model"
 import type { TicketGuestRow } from "@/lib/tickets/store"
 
 export function OperationsTicketsPanel({
@@ -114,7 +114,7 @@ export function OperationsTicketsPanel({
             }}
             className="mt-1 block h-9 w-full min-w-0 max-w-full rounded-md border bg-white px-2 sm:w-64"
           >
-            {TICKETING_MODES.map((value) => (
+            {ticketingModesForSelect(mode).map((value) => (
               <option key={value} value={value}>
                 {ticketingModeLabel(value)}
               </option>

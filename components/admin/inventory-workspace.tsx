@@ -26,7 +26,6 @@ import {
 } from "@/app/(admin)/actions"
 import {
   removeInventoryProduct,
-  updateInventoryProductPublishing,
 } from "@/app/(admin)/admin/catalog/inventory-actions"
 import { saveSalesListCrmParty } from "@/app/(admin)/admin/inventory/sales-list/actions"
 import type { AdminPackageRow } from "@/lib/admin/queries"
@@ -248,10 +247,6 @@ export function InventoryWorkspace({
     showPreview,
   } = useAdminListSelection()
   const [galleryIndex, setGalleryIndex] = useState(0)
-  const [isHidden, setIsHidden] = useState(false)
-  const [sellOnPortal, setSellOnPortal] = useState(true)
-  const [sellOnWebsite, setSellOnWebsite] = useState(false)
-  const [websitePrice, setWebsitePrice] = useState("")
   const [dealOpen, setDealOpen] = useState(false)
   const [dealMode, setDealMode] = useState<"deal" | "hold">("deal")
   const [dealAccountId, setDealAccountId] = useState("")
@@ -449,21 +444,6 @@ export function InventoryWorkspace({
       cancelled = true
     }
   }, [selectedId, selectedBase])
-  useEffect(() => {
-    setIsHidden(Boolean(selected?.is_hidden))
-    setSellOnPortal(selected?.sell_on_trade_portal !== false)
-    setSellOnWebsite(Boolean(selected?.sell_on_wix))
-    setWebsitePrice(
-      selected?.effective_website_price == null ? "" : String(selected.effective_website_price),
-    )
-  }, [
-    selected?.id,
-    selected?.is_hidden,
-    selected?.sell_on_trade_portal,
-    selected?.sell_on_wix,
-    selected?.effective_website_price,
-    selected?.wix_retail_price,
-  ])
   const activeRows = eventScopeRows.filter((row) => !row.is_hidden)
   const lowStock = eventScopeRows.filter((row) => {
     const available = Math.min(
@@ -480,51 +460,6 @@ export function InventoryWorkspace({
     0,
   )
   const featuredThisMonth = eventScopeRows.filter((row) => row.featured).length
-
-  function savePublishing(next?: {
-    isHidden?: boolean
-    sellOnPortal?: boolean
-    sellOnWebsite?: boolean
-  }) {
-    if (!selected) return
-    const nextHidden = next?.isHidden ?? isHidden
-    const nextPortal = nextHidden ? false : (next?.sellOnPortal ?? sellOnPortal)
-    const nextWebsite = nextHidden ? false : (next?.sellOnWebsite ?? sellOnWebsite)
-    const parsedPrice = websitePrice.trim() === "" ? null : Number(websitePrice)
-    if (parsedPrice != null && (!Number.isFinite(parsedPrice) || parsedPrice < 0)) {
-      toast.error("Enter a valid website price.")
-      return
-    }
-    if (nextWebsite && parsedPrice == null) {
-      toast.error("Enter a website price before making this live on the website.")
-      return
-    }
-    setIsHidden(nextHidden)
-    setSellOnPortal(nextPortal)
-    setSellOnWebsite(nextWebsite)
-    startTransition(async () => {
-      const result = await updateInventoryProductPublishing({
-        packageId: selected.id,
-        isHidden: nextHidden,
-        sellOnPortal: nextPortal,
-        sellOnWebsite: nextWebsite,
-        websitePrice: parsedPrice,
-      })
-      if (!result.ok) {
-        setIsHidden(Boolean(selected.is_hidden))
-        setSellOnPortal(selected.sell_on_trade_portal !== false)
-        setSellOnWebsite(Boolean(selected.sell_on_wix))
-        setWebsitePrice(
-          selected.effective_website_price == null ? "" : String(selected.effective_website_price),
-        )
-        toast.error(result.message)
-        return
-      }
-      toast.success(result.message)
-      onDataChanged?.()
-      router.refresh()
-    })
-  }
 
   function submitDeal() {
     if (!selected) return
@@ -1086,52 +1021,6 @@ export function InventoryWorkspace({
                     <p className="mt-1.5 whitespace-pre-line text-[8px] leading-4 text-slate-600">
                       {selected.description}
                     </p>
-                  </div>
-                ) : null}
-
-                {mode === "manage" ? (
-                  <div className="space-y-2 rounded-lg border border-[#e5e7eb] bg-[#fafbfc] p-3">
-                    <div>
-                      <h3 className="text-[9px] font-semibold text-[#555961]">Product visibility</h3>
-                      <p className="mt-0.5 text-[8px] text-[#93979f]">Hidden products stay off the portal and website. Staff can still add them to a deal.</p>
-                    </div>
-                    <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md bg-white px-2.5 py-2 text-[9px]">
-                      <span className="font-medium text-[#555961]">Live on agent portal</span>
-                      <input type="checkbox" checked={!isHidden && sellOnPortal} disabled={pending} onChange={(event) => savePublishing({ sellOnPortal: event.target.checked, isHidden: event.target.checked ? false : isHidden })} className="h-4 w-4 accent-primary" />
-                    </label>
-                    <div className="rounded-md bg-white px-2.5 py-2">
-                      <div className="flex items-center justify-between gap-3">
-                        <label className="flex cursor-pointer items-center gap-2 text-[9px] font-medium text-[#555961]">
-                          <input type="checkbox" checked={!isHidden && sellOnWebsite} disabled={pending} onChange={(event) => savePublishing({ sellOnWebsite: event.target.checked, isHidden: event.target.checked ? false : isHidden })} className="h-4 w-4 accent-primary" />
-                          Live on website
-                        </label>
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[8px] text-[#93979f]">{selected.currency || "USD"}</span>
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            value={websitePrice}
-                            onChange={(event) => setWebsitePrice(event.target.value)}
-                            onKeyDown={(event) => {
-                              if (event.key === "Enter") savePublishing()
-                            }}
-                            placeholder="Website price"
-                            className="h-7 w-24 rounded-md border border-[#e4e6ea] px-2 text-right text-[9px] outline-none focus:border-primary/50"
-                          />
-                          <button type="button" disabled={pending} onClick={() => savePublishing()} className="h-7 rounded-md border border-primary px-2 text-[8px] font-medium text-primary disabled:opacity-50">
-                            Save
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                    <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md bg-white px-2.5 py-2 text-[9px]">
-                      <span>
-                        <span className="block font-medium text-[#555961]">Hidden</span>
-                        <span className="text-[8px] text-[#93979f]">Keep this product off the portal and website</span>
-                      </span>
-                      <input type="checkbox" checked={isHidden} disabled={pending} onChange={(event) => savePublishing({ isHidden: event.target.checked, sellOnPortal: event.target.checked ? false : sellOnPortal, sellOnWebsite: event.target.checked ? false : sellOnWebsite })} className="h-4 w-4 accent-primary" />
-                    </label>
                   </div>
                 ) : null}
 

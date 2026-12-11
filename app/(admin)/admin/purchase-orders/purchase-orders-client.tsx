@@ -811,7 +811,7 @@ export function PurchaseOrdersClient({
               />
             </label>
             <label className="block text-xs text-muted-foreground">
-              Deadline
+              Client deadline
               <input
                 type="date"
                 value={newGuestDetailsDeadline}
@@ -965,7 +965,7 @@ export function PurchaseOrdersClient({
                 className="px-3 py-2 font-medium whitespace-nowrap"
                 title="When guest names and headshot photos are due to the supplier"
               >
-                Deadline
+                Client deadline
               </th>
               <th
                 className="px-3 py-2 font-medium whitespace-nowrap"
@@ -1068,7 +1068,7 @@ export function PurchaseOrdersClient({
                   <p className="mt-0.5 text-[8px] text-slate-400">
                     {po.supplier_reference ? `${po.supplier_reference} · ` : ""}
                     {formatDate(po.issued_at)}
-                    {po.guest_details_deadline ? ` · Deadline ${formatDate(po.guest_details_deadline)}` : ""}
+                    {po.guest_details_deadline ? ` · Client deadline ${formatDate(po.guest_details_deadline)}` : ""}
                     {po.tickets_received_at ? ` · Tickets ${formatDate(po.tickets_received_at)}` : ""}
                   </p>
                 </div>
@@ -1133,7 +1133,7 @@ export function PurchaseOrdersClient({
                     {formatDate(paymentPo.paid_at)}
                   </p>
                   <p>
-                    <span className="font-medium text-slate-800">Deadline:</span>{" "}
+                    <span className="font-medium text-slate-800">Client deadline:</span>{" "}
                     {formatDate(po.guest_details_deadline)}
                   </p>
                   <p>
@@ -1631,7 +1631,7 @@ function PurchaseOrderRow({
                         />
                       </label>
                       <label className="block text-xs text-muted-foreground">
-                        Deadline
+                        Client deadline
                         <input
                           type="date"
                           value={editState.guestDetailsDeadline}
@@ -1717,7 +1717,7 @@ function PurchaseOrderRow({
                         <dd>{formatDate(po.issued_at)}</dd>
                       </div>
                       <div>
-                        <dt className="text-muted-foreground">Deadline</dt>
+                        <dt className="text-muted-foreground">Client deadline</dt>
                         <dd>{formatDate(po.guest_details_deadline)}</dd>
                       </div>
                       <div>

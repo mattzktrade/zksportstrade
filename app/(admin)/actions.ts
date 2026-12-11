@@ -31,6 +31,7 @@ import {
   packageEventDefaultsFromRace,
   resolvePackageCircuitInput,
 } from "@/lib/catalog/race-circuit"
+import { isMissingTicketingColumnError } from "@/lib/catalog/columns"
 import { sendBookingApprovalRejectedEmail } from "@/lib/email/send-booking-approval-rejected"
 import { sendAgentApprovedEmail } from "@/lib/email/send-agent-approved"
 import { getServerSiteOrigin } from "@/lib/auth/site-origin"
@@ -891,7 +892,8 @@ export async function updatePackageFields(input: {
       trade_price: input.trade_price,
       is_enquiry: input.is_enquiry,
       is_hidden: input.is_hidden,
-      ...(input.is_hidden ? { sell_on_trade_portal: false, sell_on_wix: false } : {}),
+      sell_on_trade_portal: !input.is_hidden,
+      ...(input.is_hidden ? { sell_on_wix: false } : {}),
       featured: input.featured,
       sort_order: Math.floor(Number(input.sort_order)) || 0,
       brochure_url: brochure,
@@ -933,7 +935,8 @@ export async function updatePackageFields(input: {
         trade_price: input.trade_price,
         is_enquiry: input.is_enquiry,
         is_hidden: input.is_hidden,
-        ...(input.is_hidden ? { sell_on_trade_portal: false, sell_on_wix: false } : {}),
+        sell_on_trade_portal: !input.is_hidden,
+        ...(input.is_hidden ? { sell_on_wix: false } : {}),
         featured: input.featured,
         sort_order: Math.floor(Number(input.sort_order)) || 0,
         brochure_url: brochure,
@@ -1337,7 +1340,14 @@ export async function setPackageHidden(packageId: string, isHidden: boolean): Pr
   if (exErr) return { ok: false, message: exErr.message }
   if (!existing) return { ok: false, message: "Package not found." }
 
-  const { error } = await supabase.from("packages").update({ is_hidden: isHidden }).eq("id", id)
+  const { error } = await supabase
+    .from("packages")
+    .update({
+      is_hidden: isHidden,
+      sell_on_trade_portal: !isHidden,
+      ...(isHidden ? { sell_on_wix: false } : {}),
+    })
+    .eq("id", id)
   if (error) return { ok: false, message: error.message }
 
   revalidatePackagePaths((existing as { race_id: string }).race_id)
@@ -1405,10 +1415,15 @@ export async function createPackage(input: {
   initial_supplier_reference?: string | null
   initial_issued_at?: string | null
   initial_payment_due_date?: string | null
+  initial_guest_details_deadline?: string | null
   initial_po_note?: string | null
   faqs?: { id: string; question: string; answer: string }[]
   /** Set when the hosted database has not had the faqs column added yet. */
   skipFaqs?: boolean
+  ticketing_mode?: string | null
+  ticketing_venue_name?: string | null
+  ticketing_doors_time?: string | null
+  ticketing_require_headshot?: boolean
 }): Promise<{ ok: true; message?: string; purchaseOrderId?: string; packageId: string } | { ok: false; message: string }> {
   const gate = await requireAdminAction("inventory.manage")
   if (!gate.ok) return gate
@@ -1559,6 +1574,15 @@ export async function createPackage(input: {
     paymentDueDate = due
   }
 
+  let guestDetailsDeadline: string | null = null
+  if (input.initial_guest_details_deadline && input.initial_guest_details_deadline.trim()) {
+    const deadline = input.initial_guest_details_deadline.trim()
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(deadline)) {
+      return { ok: false, message: "Client deadline must be YYYY-MM-DD." }
+    }
+    guestDetailsDeadline = deadline
+  }
+
   let retailMultiplier: number | null = input.retail_price_multiplier ?? null
   if (retailMultiplier != null && (!Number.isFinite(retailMultiplier) || retailMultiplier <= 0)) {
     return { ok: false, message: "Wix price multiplier must be a positive number (e.g. 1.1)." }
@@ -1606,7 +1630,16 @@ export async function createPackage(input: {
     }
   }
 
-  const { error: insErr } = await supabase.from("packages").insert({
+  const ticketingPayload = input.ticketing_mode
+    ? {
+        ticketing_mode: input.ticketing_mode,
+        ticketing_venue_name: input.ticketing_venue_name?.trim() || null,
+        ticketing_doors_time: input.ticketing_doors_time?.trim() || null,
+        ticketing_require_headshot: input.ticketing_require_headshot !== false,
+      }
+    : {}
+
+  const packageInsert = {
     id,
     race_id: raceId,
     name: input.name.trim(),
@@ -1643,7 +1676,12 @@ export async function createPackage(input: {
     retail_price_multiplier: retailMultiplier,
     wix_retail_price: wixRetailPrice,
     integration_sync_status: "pending",
-  })
+  }
+
+  let insErr = (await supabase.from("packages").insert({ ...packageInsert, ...ticketingPayload })).error
+  if (insErr && isMissingTicketingColumnError(insErr.message)) {
+    insErr = (await supabase.from("packages").insert(packageInsert)).error
+  }
 
   if (insErr) return { ok: false, message: insErr.message }
 
@@ -1777,6 +1815,16 @@ export async function createPackage(input: {
         await supabase.from("package_inventory").delete().eq("package_id", id)
         await supabase.from("packages").delete().eq("id", id)
         return { ok: false, message: dueErr.message }
+      }
+    }
+    if (guestDetailsDeadline) {
+      const dates = await setPurchaseOrderOpsDates(supabase, resolved.id, {
+        guestDetailsDeadline,
+      })
+      if (!dates.ok) {
+        await supabase.from("package_inventory").delete().eq("package_id", id)
+        await supabase.from("packages").delete().eq("id", id)
+        return dates
       }
     }
     const { error: layerErr } = await addCostLayerWithSourcePackage(supabase, {
@@ -2437,46 +2485,29 @@ export async function addStockPurchaseLayer(formData: FormData): Promise<ActionR
     return { ok: false, message: "Unit cost must be a non-negative number." }
   }
 
-  const poNumberRaw = String(formData.get("poNumber") ?? "").trim()
-  const poIssuedAt = String(formData.get("poIssuedAt") ?? "").trim() || null
   const guestDetailsDeadlineRaw = String(formData.get("guestDetailsDeadline") ?? "").trim()
-  const ticketsReceivedAtRaw = String(formData.get("ticketsReceivedAt") ?? "").trim()
+  const paymentDueDateRaw = String(formData.get("paymentDueDate") ?? "").trim()
   const note = String(formData.get("note") ?? "").trim() || null
-  const receivedRaw = String(formData.get("receivedAt") ?? "").trim()
-  const fulfilmentBlockId = String(formData.get("fulfilmentBlockId") ?? "").trim() || null
-  if (fulfilmentBlockId && !UUID_RE.test(fulfilmentBlockId)) {
-    return { ok: false, message: "Invalid fulfilment block id." }
-  }
 
-  const guestDetailsDeadline = parseOptionalIsoDate(guestDetailsDeadlineRaw || null, "Deadline")
+  const guestDetailsDeadline = parseOptionalIsoDate(guestDetailsDeadlineRaw || null, "Client deadline")
   if (!guestDetailsDeadline.ok) return guestDetailsDeadline
-  const ticketsReceivedAt = parseOptionalIsoDate(ticketsReceivedAtRaw || null, "Tickets received")
-  if (!ticketsReceivedAt.ok) return ticketsReceivedAt
-
-  let received: string | null = null
-  if (receivedRaw) {
-    const d = new Date(receivedRaw)
-    if (Number.isNaN(d.getTime())) {
-      return { ok: false, message: "Received date is not a valid date." }
-    }
-    received = d.toISOString()
-  }
+  const paymentDueDate = parseOptionalIsoDate(paymentDueDateRaw || null, "Payment due")
+  if (!paymentDueDate.ok) return paymentDueDate
 
   const { supabase } = gate
-  const target = await remapToLinkedStockLedger(supabase, packageId, fulfilmentBlockId)
+  const target = await remapToLinkedStockLedger(supabase, packageId, null)
 
   const resolved = await resolveOrCreatePurchaseOrderId(supabase, {
     supplierAccountId,
-    poNumber: poNumberRaw || null,
-    issuedAt: poIssuedAt,
+    poNumber: null,
+    issuedAt: null,
     note,
   })
   if (!resolved.ok) return resolved
 
-  if (guestDetailsDeadlineRaw || ticketsReceivedAtRaw) {
+  if (guestDetailsDeadlineRaw) {
     const dates = await setPurchaseOrderOpsDates(supabase, resolved.id, {
-      guestDetailsDeadline: guestDetailsDeadlineRaw ? guestDetailsDeadline.date : undefined,
-      ticketsReceivedAt: ticketsReceivedAtRaw ? ticketsReceivedAt.date : undefined,
+      guestDetailsDeadline: guestDetailsDeadline.date,
     })
     if (!dates.ok) {
       if (!resolved.linkedExisting) {
@@ -2492,6 +2523,24 @@ export async function addStockPurchaseLayer(formData: FormData): Promise<ActionR
     }
   }
 
+  if (paymentDueDateRaw) {
+    const payment = await setPurchaseOrderPayment(supabase, resolved.id, {
+      paymentDueDate: paymentDueDate.date,
+    })
+    if (!payment.ok) {
+      if (!resolved.linkedExisting) {
+        const { error: cleanupError } = await supabase.from("purchase_orders").delete().eq("id", resolved.id)
+        if (cleanupError) {
+          console.warn(
+            "[addStockPurchaseLayer] failed to remove unused purchase order:",
+            cleanupError.message,
+          )
+        }
+      }
+      return payment
+    }
+  }
+
   const { error } = await addCostLayerWithSourcePackage(supabase, {
     packageId: target.packageId,
     sourcePackageId: packageId,
@@ -2499,7 +2548,7 @@ export async function addStockPurchaseLayer(formData: FormData): Promise<ActionR
     unitCost: c,
     currency: null,
     note,
-    receivedAt: received,
+    receivedAt: null,
     source: null,
     purchaseOrderId: resolved.id,
     fulfilmentBlockId: target.fulfilmentBlockId,
@@ -2680,6 +2729,7 @@ export async function updateCostLayer(input: {
   purchaseOrderIssuedAt?: string | null
   purchaseOrderGuestDetailsDeadline?: string | null
   purchaseOrderTicketsReceivedAt?: string | null
+  purchaseOrderPaymentDueDate?: string | null
 }): Promise<ActionResult> {
   const gate = await requireAdminAction()
   if (!gate.ok) return gate
@@ -2750,7 +2800,8 @@ export async function updateCostLayer(input: {
     input.purchaseOrderNumber !== undefined ||
     input.purchaseOrderIssuedAt !== undefined ||
     input.purchaseOrderGuestDetailsDeadline !== undefined ||
-    input.purchaseOrderTicketsReceivedAt !== undefined
+    input.purchaseOrderTicketsReceivedAt !== undefined ||
+    input.purchaseOrderPaymentDueDate !== undefined
 
   let linkedPurchaseOrderId: string | null = null
 
@@ -2774,7 +2825,7 @@ export async function updateCostLayer(input: {
 
     const deadline =
       input.purchaseOrderGuestDetailsDeadline !== undefined
-        ? parseOptionalIsoDate(input.purchaseOrderGuestDetailsDeadline, "Deadline")
+        ? parseOptionalIsoDate(input.purchaseOrderGuestDetailsDeadline, "Client deadline")
         : { ok: true as const, date: undefined as string | null | undefined }
     if (!deadline.ok) return deadline
     const ticketsReceived =
@@ -2782,6 +2833,11 @@ export async function updateCostLayer(input: {
         ? parseOptionalIsoDate(input.purchaseOrderTicketsReceivedAt, "Tickets received")
         : { ok: true as const, date: undefined as string | null | undefined }
     if (!ticketsReceived.ok) return ticketsReceived
+    const paymentDue =
+      input.purchaseOrderPaymentDueDate !== undefined
+        ? parseOptionalIsoDate(input.purchaseOrderPaymentDueDate, "Payment due")
+        : { ok: true as const, date: undefined as string | null | undefined }
+    if (!paymentDue.ok) return paymentDue
 
     linkedPurchaseOrderId = existingPoId
 
@@ -2819,6 +2875,12 @@ export async function updateCostLayer(input: {
         ticketsReceivedAt: ticketsReceived.date,
       })
       if (!dates.ok) return dates
+    }
+    if (linkedPurchaseOrderId && paymentDue.date !== undefined) {
+      const payment = await setPurchaseOrderPayment(supabase, linkedPurchaseOrderId, {
+        paymentDueDate: paymentDue.date,
+      })
+      if (!payment.ok) return payment
     }
   } else if (input.purchaseOrderId !== undefined) {
     const poId = input.purchaseOrderId?.trim() || null
@@ -3015,6 +3077,7 @@ export async function updateOrphanPackageStock(input: {
     poIssuedAt?: string | null
     guestDetailsDeadline?: string | null
     ticketsReceivedAt?: string | null
+    paymentDueDate?: string | null
     receivedAt?: string | null
     fulfilmentBlockId?: string | null
   } | null
@@ -3086,10 +3149,12 @@ export async function updateOrphanPackageStock(input: {
       received = d.toISOString()
     }
 
-    const orphanDeadline = parseOptionalIsoDate(convert.guestDetailsDeadline, "Deadline")
+    const orphanDeadline = parseOptionalIsoDate(convert.guestDetailsDeadline, "Client deadline")
     if (!orphanDeadline.ok) return orphanDeadline
     const orphanTickets = parseOptionalIsoDate(convert.ticketsReceivedAt, "Tickets received")
     if (!orphanTickets.ok) return orphanTickets
+    const orphanPaymentDue = parseOptionalIsoDate(convert.paymentDueDate, "Payment due")
+    if (!orphanPaymentDue.ok) return orphanPaymentDue
 
     // Zero orphan inventory first, then add_cost_layer restores the new qty — avoids double count.
     if (currentAvailable > 0) {
@@ -3149,6 +3214,12 @@ export async function updateOrphanPackageStock(input: {
         ticketsReceivedAt: orphanTickets.date || undefined,
       })
       if (!dates.ok) return dates
+    }
+    if (orphanPaymentDue.date) {
+      const payment = await setPurchaseOrderPayment(supabase, resolved.id, {
+        paymentDueDate: orphanPaymentDue.date,
+      })
+      if (!payment.ok) return payment
     }
 
     const { error: bfErr } = await supabase.rpc("admin_backfill_package_order_costs", {
@@ -3544,7 +3615,7 @@ export async function createPurchaseOrder(input: {
   }
   const note = input.note?.trim() ? input.note.trim().slice(0, 5000) : null
 
-  const guestDetailsDeadline = parseOptionalIsoDate(input.guestDetailsDeadline, "Deadline")
+  const guestDetailsDeadline = parseOptionalIsoDate(input.guestDetailsDeadline, "Client deadline")
   if (!guestDetailsDeadline.ok) return guestDetailsDeadline
   const ticketsReceivedAt = parseOptionalIsoDate(input.ticketsReceivedAt, "Tickets received")
   if (!ticketsReceivedAt.ok) return ticketsReceivedAt
@@ -3710,7 +3781,7 @@ export async function updatePurchaseOrder(input: {
   if (input.guestDetailsDeadline !== undefined || input.ticketsReceivedAt !== undefined) {
     const deadline =
       input.guestDetailsDeadline !== undefined
-        ? parseOptionalIsoDate(input.guestDetailsDeadline, "Deadline")
+        ? parseOptionalIsoDate(input.guestDetailsDeadline, "Client deadline")
         : { ok: true as const, date: undefined as string | null | undefined }
     if (!deadline.ok) return deadline
     const ticketsReceived =
